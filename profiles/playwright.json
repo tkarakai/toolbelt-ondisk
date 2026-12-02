@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "id": "playwright",
+  "name": "Playwright browsers",
+  "revision": 1,
+  "description": "Browsers Playwright downloaded; projects download them again on their next run.",
+  "app": {
+    "executables": [
+      "playwright"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "env": "PLAYWRIGHT_BROWSERS_PATH"
+        },
+        {
+          "path": "~/Library/Caches/ms-playwright"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "remove": {
+        "hold": true
+      }
+    }
+  ]
+}

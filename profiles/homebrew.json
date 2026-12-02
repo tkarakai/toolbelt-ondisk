@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "id": "homebrew",
+  "name": "Homebrew",
+  "revision": 1,
+  "description": "Downloads Homebrew keeps after installing.",
+  "app": {
+    "executables": [
+      "brew"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "env": "HOMEBREW_CACHE"
+        },
+        {
+          "path": "~/Library/Caches/Homebrew"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "brew",
+        "cleanup",
+        "-s"
+      ],
+      "describe": "Cleans the cache with Homebrew's own command."
+    }
+  }
+}

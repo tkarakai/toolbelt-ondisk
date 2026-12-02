@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "id": "llamacpp",
+  "name": "llama.cpp",
+  "revision": 1,
+  "description": "Models llama.cpp downloaded with -hf.",
+  "app": {
+    "executables": [
+      "llama-server",
+      "llama-cli"
+    ],
+    "processes": [
+      "llama-server",
+      "llama-cli"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Download cache",
+      "paths": [
+        {
+          "env": "LLAMA_CACHE"
+        },
+        {
+          "path": "~/Library/Caches/llama.cpp"
+        }
+      ],
+      "kind": "models",
+      "restore": "redownload",
+      "reader": {
+        "type": "model-files",
+        "extensions": [
+          ".gguf"
+        ],
+        "format": "gguf"
+      },
+      "remove": {
+        "hold": true
+      },
+      "backup": "exclude"
+    }
+  ]
+}

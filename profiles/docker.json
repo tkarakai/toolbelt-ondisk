@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "docker",
+  "name": "Docker",
+  "revision": 1,
+  "description": "Docker Desktop's images, build cache and volumes.",
+  "app": {
+    "bundles": [
+      "/Applications/Docker.app"
+    ],
+    "executables": [
+      "docker"
+    ],
+    "processes": [
+      "com.docker.backend",
+      "Docker Desktop"
+    ]
+  },
+  "locations": [
+    {
+      "id": "engine",
+      "label": "Images and build cache",
+      "paths": [
+        {
+          "path": "~/Library/Containers/com.docker.docker/Data/vms/0/data"
+        }
+      ],
+      "kind": "data",
+      "restore": "redownload",
+      "reader": {
+        "type": "docker"
+      }
+    }
+  ],
+  "commands": {
+    "prune-images": {
+      "argv": [
+        "docker",
+        "image",
+        "prune",
+        "-a",
+        "-f"
+      ],
+      "requires": "running",
+      "describe": "Removes images no container uses. They download again when needed."
+    },
+    "prune-builder": {
+      "argv": [
+        "docker",
+        "builder",
+        "prune",
+        "-f"
+      ],
+      "requires": "running",
+      "describe": "Removes the build cache. Builds take longer once."
+    }
+  }
+}

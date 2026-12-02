@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "id": "yarn",
+  "name": "Yarn",
+  "revision": 1,
+  "description": "Yarn's package cache.",
+  "app": {
+    "executables": [
+      "yarn",
+      "~/.nvm/versions/node/*/bin/yarn"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "path": "~/Library/Caches/Yarn"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "yarn",
+        "cache",
+        "clean"
+      ],
+      "describe": "Cleans the cache with Yarn's own command."
+    }
+  }
+}

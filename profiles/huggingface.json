@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "huggingface",
+  "name": "Hugging Face",
+  "revision": 1,
+  "description": "The Hugging Face hub cache that hf, transformers, mlx-lm and many tools download into.",
+  "app": {
+    "executables": [
+      "hf",
+      "huggingface-cli"
+    ]
+  },
+  "locations": [
+    {
+      "id": "hub",
+      "label": "Hub cache",
+      "paths": [
+        {
+          "env": "HF_HUB_CACHE"
+        },
+        {
+          "env": "HF_HOME",
+          "suffix": "/hub"
+        },
+        {
+          "path": "~/.cache/huggingface/hub"
+        }
+      ],
+      "kind": "models",
+      "restore": "redownload",
+      "reader": {
+        "type": "hf-hub"
+      },
+      "remove": {
+        "hold": true
+      },
+      "backup": "exclude"
+    },
+    {
+      "id": "hub-caches",
+      "label": "Hub cache (Library)",
+      "paths": [
+        {
+          "path": "~/Library/Caches/huggingface/hub"
+        }
+      ],
+      "kind": "models",
+      "restore": "redownload",
+      "reader": {
+        "type": "hf-hub"
+      },
+      "remove": {
+        "hold": true
+      },
+      "backup": "exclude"
+    }
+  ]
+}

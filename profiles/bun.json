@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "id": "bun",
+  "name": "Bun",
+  "revision": 1,
+  "description": "Bun's package cache.",
+  "app": {
+    "executables": [
+      "bun"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "env": "BUN_INSTALL_CACHE_DIR"
+        },
+        {
+          "path": "~/.bun/install/cache"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "bun",
+        "pm",
+        "cache",
+        "rm"
+      ],
+      "describe": "Cleans the cache with Bun's own command."
+    }
+  }
+}

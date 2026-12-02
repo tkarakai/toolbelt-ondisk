@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "id": "npm",
+  "name": "npm",
+  "revision": 1,
+  "description": "npm's package cache.",
+  "app": {
+    "executables": [
+      "npm",
+      "~/.nvm/versions/node/*/bin/npm"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "path": "~/.npm/_cacache"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "npm",
+        "cache",
+        "clean",
+        "--force"
+      ],
+      "describe": "Cleans the cache with npm's own command."
+    }
+  }
+}
