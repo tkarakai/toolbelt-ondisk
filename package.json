@@ -1,0 +1,22 @@
+{
+  "name": "toolbelt-ondisk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Know what's on your disks and USB drives, and reclaim space safely: models, projects, Docker, caches. A Toolbelt plugin.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "bun scripts/build.ts",
+    "package": "bun scripts/package.ts",
+    "release:plugin": "bun run --bun toolbelt-release plugin",
+    "release:plugin:retry": "bun run --bun toolbelt-release plugin:retry"
+  },
+  "dependencies": {
+    "@toolbelt/sdk": "https://github.com/tkarakai/toolbelt/releases/download/sdk-v0.12.0/toolbelt-sdk-0.12.0.tgz"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "~7.0.2"
+  }
+}
