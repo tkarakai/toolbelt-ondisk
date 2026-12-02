@@ -271,12 +271,18 @@ export function suggest(ctx: Context, home?: string): Suggestion[] {
 			id: "worktrees",
 			rule: "worktrees",
 			title: `${worktrees.length} worktree${worktrees.length === 1 ? " is" : "s are"} clean, pushed and idle`,
-			why: `${[...byRepo].map(([p, w]) => `${p} (${w.length})`).join(", ")}. No uncommitted changes, no unpushed commits, no stashes, nothing open in them, untouched for ${settings.worktreeDays}+ days.`,
+			why: `${[...byRepo].map(([p, w]) => `${p} (${w.length})`).join(", ")}. No uncommitted changes, no unpushed commits, no stashes, nothing open in them, untouched for ${settings.worktreeDays}+ days.${worktrees.some((w) => w.meta.madeBy) ? " Ones an app made (T3 Code, Orca) are unchecked: removing them there keeps the app's record in sync." : ""}`,
 			bytes: 0,
 			confidence: "safe",
 			tags: ["safe", "git verified"],
 			screen: "developer",
-			steps: worktrees.map((w) => removalStep(ctx, w, true, "wt", home)).filter((s): s is Step => !!s),
+			// Worktrees an app made (T3 Code, Orca) are better removed from that app: unchecked.
+			steps: worktrees
+				.map((w) => {
+					const s = removalStep(ctx, w, !w.meta.madeBy, "wt", home);
+					return s && w.meta.madeBy ? { ...s, title: `${s.title} · made by ${w.meta.madeBy}`, how: `${s.how} (or archive it in ${w.meta.madeBy}, which keeps its record in sync)` } : s;
+				})
+				.filter((s): s is Step => !!s),
 		});
 	}
 	const removedTrees = new Set(worktrees.map((w) => w.path));

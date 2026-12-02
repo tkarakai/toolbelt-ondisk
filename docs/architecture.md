@@ -56,7 +56,8 @@ says "Scanning…"). Active mode scans on start when the last scan is older than
 Sizes are disk blocks (`st_blocks`), each inode once, links not followed. Ollama tags count their
 blobs; `unique` is what only that tag holds, which is what `ollama rm` frees. APFS clones are
 indistinguishable from copies to `du`, so clones OnDisk made are remembered in
-`decisions.shared` and not suggested again.
+`decisions.shared` and not suggested again. The ledger counts each clone in full (Bun and pnpm
+install by cloning), so "Build output" can read high and "macOS and other" low.
 
 ## Suggestions
 
@@ -70,7 +71,7 @@ suggestions under 1 MB are dropped.
 | partial | Unfinished downloads (Ollama partial blobs, missing split parts, Hugging Face `.incomplete`) | checked |
 | copies | The same model and size stored more than once where some copies have no use within the unused period | unchecked |
 | superseded | Unused models with a newer generation of the same family on any drive | unchecked |
-| worktrees | Clean, pushed, stash-free, unused worktrees idle past the threshold | checked |
+| worktrees | Clean, pushed, stash-free, unused worktrees idle past the threshold; ones an app made and tracks (`WORKTREE_APPS`: T3 Code, Orca, Conductor, Claude Code) say so and point to the app | checked, unless an app made it |
 | build | Build output of projects idle past the threshold, not in offered worktrees | checked |
 | docker | Unused images and build cache (`docker image prune -a -f`, `docker builder prune -f`) | checked |
 | caches | Package caches over 500 MB, with the tool's own clean command (or the holding area) | checked for commands |

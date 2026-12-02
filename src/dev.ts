@@ -22,6 +22,14 @@ export const BUILD_DIRS: { name: string; sibling?: string; contains?: string; la
 	{ name: ".gradle", sibling: "settings.gradle", label: "Gradle cache", rebuild: "the next build" },
 ];
 
+/** Apps that create worktrees and track them: removing one behind their back breaks their record. */
+export const WORKTREE_APPS: { name: string; test: (path: string) => boolean }[] = [
+	{ name: "T3 Code", test: (p) => /\/worktrees\/[^/]+\/t3-[0-9a-f]{6,}/.test(p) },
+	{ name: "Orca", test: (p) => p.includes("/orca/workspaces/") },
+	{ name: "Conductor", test: (p) => p.includes("/conductor/workspaces/") },
+	{ name: "Claude Code", test: (p) => p.includes("/.claude/worktrees/") },
+];
+
 const SKIP = new Set(["node_modules", ".git", ".venv", "venv", "target", "Library", ".Trash", "build", "dist"]);
 
 export type TreeInfo = {
@@ -172,6 +180,7 @@ export async function scanProjects(env: Env, roots: string[], progress: (text: s
 					gone: t.gone ? "1" : "",
 					stashes: String(t.stashes),
 					inUse: inUse ? "1" : "",
+					madeBy: WORKTREE_APPS.find((a) => a.test(t.path))?.name ?? "",
 				},
 			});
 		}

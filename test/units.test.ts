@@ -93,4 +93,10 @@ describe("suggestions", () => {
 		const s = suggest({ scan: scan([wt({}), wt({ stashes: "1" }), wt({ inUse: "1" }), wt({ pushed: "" })]), settings: DEFAULT_SETTINGS, decisions: EMPTY_DECISIONS, now: Date.now() });
 		expect(s.find((x) => x.rule === "worktrees")?.steps.length).toBe(1);
 	});
+	test("a worktree an app made is offered unchecked, pointing to the app", () => {
+		const wt = model({ title: "t3", kind: "worktree", owner: "dev", modified: Date.now() - 60 * 86_400_000, removal: { kind: "worktree", repo: "/r" }, meta: { project: "r", clean: "1", pushed: "1", stashes: "0", madeBy: "T3 Code" } });
+		const step = suggest({ scan: scan([wt]), settings: DEFAULT_SETTINGS, decisions: EMPTY_DECISIONS, now: Date.now() }).find((x) => x.rule === "worktrees")!.steps[0]!;
+		expect(step.preselected).toBe(false);
+		expect(step.how).toContain("archive it in T3 Code");
+	});
 });

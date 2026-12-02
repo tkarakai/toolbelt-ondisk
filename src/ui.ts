@@ -356,7 +356,7 @@ export function developer(s: UIState): Node[] {
 	};
 	const row = (i: Item): Row => {
 		const why = blocked(i);
-		const tags: Tag[] = [...(why ? [{ text: why, color: "danger" as const }] : []), ...(i.meta.merged ? [{ text: "merged", color: "success" as const }] : []), ...(i.meta.gone ? [{ text: "branch gone on remote", color: "muted" as const }] : []), ...itemStatus(s, i)];
+		const tags: Tag[] = [...(why ? [{ text: why, color: "danger" as const }] : []), ...(i.meta.madeBy ? [{ text: `made by ${i.meta.madeBy}`, color: "muted" as const }] : []), ...(i.meta.merged ? [{ text: "merged", color: "success" as const }] : []), ...(i.meta.gone ? [{ text: "branch gone on remote", color: "muted" as const }] : []), ...itemStatus(s, i)];
 		return {
 			id: i.id,
 			group: { worktree: "worktrees", build: "build", docker: "docker", cache: "caches" }[i.kind as "worktree"] ?? "caches",
