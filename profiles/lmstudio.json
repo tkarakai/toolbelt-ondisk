@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "id": "lmstudio",
+  "name": "LM Studio",
+  "revision": 1,
+  "description": "Models downloaded in LM Studio (oMLX can read the same folder).",
+  "app": {
+    "bundles": [
+      "/Applications/LM Studio.app"
+    ],
+    "executables": [
+      "lms"
+    ],
+    "processes": [
+      "LM Studio"
+    ]
+  },
+  "tested": "0.3 \u2013 0.4",
+  "locations": [
+    {
+      "id": "models",
+      "label": "Models",
+      "paths": [
+        {
+          "json": "~/.lmstudio/settings.json",
+          "key": "downloadsFolder"
+        },
+        {
+          "path": "~/.lmstudio/models"
+        }
+      ],
+      "kind": "models",
+      "restore": "redownload",
+      "reader": {
+        "type": "model-dirs",
+        "depth": 2
+      },
+      "usage": [
+        {
+          "type": "log",
+          "files": "~/.lmstudio/server-logs/*/*.log",
+          "pattern": "[Ll]oading model: (?<model>\\S+)",
+          "timeFromPath": "(?<time>\\d{4}-\\d{2}-\\d{2})"
+        }
+      ],
+      "remove": {
+        "hold": true
+      },
+      "sharedWith": [
+        "omlx"
+      ],
+      "backup": "exclude"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "omlx",
+  "name": "oMLX",
+  "revision": 1,
+  "description": "oMLX serves MLX models from LM Studio's folder and keeps per-model caches.",
+  "app": {
+    "bundles": [
+      "/Applications/oMLX.app"
+    ],
+    "processes": [
+      "omlx-server",
+      "oMLX"
+    ]
+  },
+  "locations": [
+    {
+      "id": "caches",
+      "label": "Model caches",
+      "paths": [
+        {
+          "path": "~/.omlx/cache/splash"
+        }
+      ],
+      "kind": "cache",
+      "restore": "rebuild",
+      "reader": {
+        "type": "entries"
+      },
+      "remove": {
+        "hold": true
+      },
+      "backup": "exclude",
+      "usage": [
+        {
+          "type": "sqlite",
+          "file": "~/.omlx/usage.sqlite3",
+          "query": "SELECT model_id AS model, MAX(timestamp_hour) * 1000 AS last, SUM(requests) AS count FROM model_usage_hourly GROUP BY model_id"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "type": "sqlite",
+      "file": "~/.omlx/usage.sqlite3",
+      "query": "SELECT model_id AS model, MAX(timestamp_hour) * 1000 AS last, SUM(requests) AS count FROM model_usage_hourly GROUP BY model_id"
+    }
+  ]
+}

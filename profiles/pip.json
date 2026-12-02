@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "id": "pip",
+  "name": "pip",
+  "revision": 1,
+  "description": "pip's download cache.",
+  "app": {
+    "executables": [
+      "pip3"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "env": "PIP_CACHE_DIR"
+        },
+        {
+          "path": "~/Library/Caches/pip"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "pip3",
+        "cache",
+        "purge"
+      ],
+      "describe": "Cleans the cache with pip's own command."
+    }
+  }
+}

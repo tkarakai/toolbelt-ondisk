@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "id": "uv",
+  "name": "uv",
+  "revision": 1,
+  "description": "uv's Python package cache.",
+  "app": {
+    "executables": [
+      "uv"
+    ]
+  },
+  "locations": [
+    {
+      "id": "cache",
+      "label": "Cache",
+      "paths": [
+        {
+          "env": "UV_CACHE_DIR"
+        },
+        {
+          "path": "~/.cache/uv"
+        }
+      ],
+      "kind": "cache",
+      "restore": "redownload",
+      "reader": {
+        "type": "whole"
+      },
+      "backup": "exclude",
+      "clean": {
+        "action": "clean",
+        "minBytes": 500000000
+      }
+    }
+  ],
+  "commands": {
+    "clean": {
+      "argv": [
+        "uv",
+        "cache",
+        "clean"
+      ],
+      "describe": "Cleans the cache with uv's own command."
+    }
+  }
+}

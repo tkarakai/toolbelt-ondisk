@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "id": "ollama",
+  "name": "Ollama",
+  "revision": 1,
+  "description": "Local models pulled with Ollama.",
+  "app": {
+    "bundles": [
+      "/Applications/Ollama.app"
+    ],
+    "executables": [
+      "ollama"
+    ],
+    "processes": [
+      "ollama",
+      "Ollama"
+    ],
+    "version": [
+      "ollama",
+      "--version"
+    ]
+  },
+  "tested": "0.12 \u2013 0.14",
+  "locations": [
+    {
+      "id": "models",
+      "label": "Models",
+      "paths": [
+        {
+          "env": "OLLAMA_MODELS"
+        },
+        {
+          "path": "~/.ollama/models"
+        }
+      ],
+      "kind": "models",
+      "restore": "redownload",
+      "reader": {
+        "type": "ollama",
+        "format": "gguf"
+      },
+      "expect": [
+        "manifests",
+        "blobs"
+      ],
+      "usage": [
+        {
+          "type": "log",
+          "files": "~/.ollama/logs/server*.log",
+          "pattern": "time=(?<time>\\S+).*?\\bmodel=(?<model>\\S+)"
+        }
+      ],
+      "remove": {
+        "action": "rm"
+      },
+      "backup": "exclude"
+    }
+  ],
+  "commands": {
+    "rm": {
+      "argv": [
+        "ollama",
+        "rm",
+        "{tag}"
+      ],
+      "requires": "running",
+      "describe": "Removes the model through Ollama. Pull it again to get it back."
+    }
+  }
+}

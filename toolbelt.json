@@ -1,0 +1,84 @@
+{
+  "formatVersion": 1,
+  "id": "ondisk",
+  "name": "OnDisk",
+  "description": "What's on your disks and USB drives, and reclaiming space safely: local models across apps, projects and worktrees, Docker, caches and installers. Suggests and asks before anything changes; removed files wait in a holding area.",
+  "icon": "hard-drive",
+  "version": "0.0.0",
+  "protocol": 3,
+  "agent": {
+    "access": "act"
+  },
+  "entry": "index.js",
+  "repo": "tkarakai/toolbelt-ondisk",
+  "requires": {
+    "host": ">=0.15.0",
+    "bun": ">=1.3.0",
+    "platforms": [
+      "portable"
+    ]
+  },
+  "capabilities": {
+    "required": [
+      "ui.core",
+      "ui.action-key",
+      "lifecycle",
+      "ui.rich-fields",
+      "navigate",
+      "ui.list-open",
+      "ui.timeline"
+    ],
+    "optional": [
+      "ui.history"
+    ]
+  },
+  "data": {
+    "schema": 1
+  },
+  "screens": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "icon": "hard-drive",
+      "default": true,
+      "shortcut": "d"
+    },
+    {
+      "id": "models",
+      "title": "Models",
+      "icon": "box",
+      "shortcut": "l"
+    },
+    {
+      "id": "drives",
+      "title": "Drives",
+      "icon": "usb",
+      "shortcut": "u"
+    },
+    {
+      "id": "developer",
+      "title": "Developer",
+      "icon": "code",
+      "shortcut": "p"
+    },
+    {
+      "id": "holding",
+      "title": "Holding area",
+      "icon": "archive",
+      "shortcut": "g"
+    },
+    {
+      "id": "apps",
+      "title": "Apps",
+      "icon": "blocks",
+      "shortcut": "i"
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "icon": "settings",
+      "shortcut": "s"
+    }
+  ],
+  "quickView": true
+}
