@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.1 — 2026-12-02
 - First version: OnDisk shows what's on your disks and USB drives and suggests how to reclaim space, asking before anything changes.
 - **Overview:** free space on every drive, what's safe to reclaim, a runway forecast once a week of scans exists, ranked suggestions, and where the internal disk's space goes by owner (models, Docker, build output, projects, caches, app data, your files).
 - **Models:** every local model across Ollama, LM Studio, Hugging Face, llama.cpp and oMLX, grouped by model whatever the app or format, with use from the apps' own records (Ollama's logs, oMLX's usage database, LM Studio's logs). It finds identical copies and makes them share their disk blocks (APFS clones, both apps keep working), copies of the same model nobody uses, older generations, unfinished downloads and caches of unused models.
