@@ -4,7 +4,7 @@
   "name": "OnDisk",
   "description": "What's on your disks and USB drives, and reclaiming space safely: local models across apps, projects and worktrees, Docker, caches and installers. Suggests and asks before anything changes; removed files wait in a holding area.",
   "icon": "hard-drive",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "protocol": 3,
   "agent": {
     "access": "act"
