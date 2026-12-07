@@ -6,6 +6,7 @@ import { dataDir, InvalidInput, PERSON, type Context, type EventInfo, type Node,
 import { applySteps } from "./apply";
 import { expand, realEnv, type Env } from "./env";
 import { emptyEntry, restoreEntry } from "./hold";
+import { fullVolume, lines, safeOn, WORTH_A_LINE } from "./lines";
 import type { Item, Step, Suggestion, TrendPoint } from "./model";
 import { loadProfiles, type LoadedProfile } from "./profiles/registry";
 import { profileProblems, type Profile } from "./profiles/schema";
@@ -44,8 +45,9 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 
 	const recompute = (ctx: Context) => {
 		suggestions = store.scan ? suggest({ scan: store.scan, settings: store.settings, decisions: store.decisions, now: Date.now(), profiles: profileList() }, env.home) : [];
-		const count = suggestions.filter((x) => x.confidence === "safe" && x.bytes >= 1e9).length;
+		const count = suggestions.filter((x) => x.confidence === "safe" && x.bytes >= WORTH_A_LINE).length;
 		ctx.badge(count || null);
+		ctx.lines(lines(store.scan, suggestions));
 	};
 
 	const paint = (ctx: Context, force = false) => {
@@ -228,10 +230,9 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 				return { ...page(s, view.instance, r.nodes), actions: [{ id: "import-profile", label: "Import profile…", icon: "upload" }, ...ui.toolbar(s)], ...(r.dialog && !drafts.has(view.instance) ? { dialog: r.dialog } : {}) };
 			},
 			"screen:settings": (_ctx, view) => page(state(), view.instance, ui.settings(state())),
-			quick: () => ui.quick(state()),
 		},
 
-		async onEvent(_surface, name, payload, ctx, event: EventInfo) {
+		async onEvent(surface, name, payload, ctx, event: EventInfo) {
 			const instance = event.instance;
 			const rowId: string | undefined = payload?.rowId;
 			const by = event.origin === "agent" ? `${event.agent ?? "An agent"} (you approved)` : "You";
@@ -247,9 +248,20 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					break;
 				}
 				case "review": {
+					// A nearly full drive's line reviews the safe suggestions on that drive.
+					const full = fullVolume(store.scan, rowId);
+					if (full) {
+						const shares = safeOn(store.scan!, suggestions, full.mount);
+						if (!shares.length) return false;
+						openReview(instance, `Free space on ${full.name}`, `${gb(full.free)} left. ${shares.length} safe suggestion${shares.length === 1 ? "" : "s"} on this drive.`, shares.flatMap((s) => s.steps));
+						// From a line, the review opens on the screen that shows the row.
+						if (surface === "lines") ctx.navigate("drives", { select: rowId });
+						break;
+					}
 					const x = suggestions.find((s) => s.id === rowId);
 					if (!x) return false;
 					openReview(instance, x.title, x.why, x.steps);
+					if (surface === "lines") ctx.navigate("overview", { select: x.id });
 					break;
 				}
 				case "review-item": {
@@ -313,6 +325,15 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					store.decisions.snoozed[x.id] = { until: Date.now() + 30 * DAY, title: x.title };
 					store.save("decisions");
 					record(ctx, x.id, "Suggestion", "Shown", "Hidden for 30 days", { kind: "snooze", id: x.id });
+					ctx.toast("Hidden for 30 days", "success", { id: "unsnooze", label: "Undo", payload: { rowId: x.id } });
+					recompute(ctx);
+					break;
+				}
+				case "unsnooze": {
+					if (!rowId || !store.decisions.snoozed[rowId]) return false;
+					delete store.decisions.snoozed[rowId];
+					store.save("decisions");
+					record(ctx, rowId, "Suggestion", "Hidden for 30 days", "Shown", { kind: "snooze-again", id: rowId });
 					recompute(ctx);
 					break;
 				}
@@ -324,6 +345,7 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					else delete store.decisions.keep[item.id];
 					store.save("decisions");
 					record(ctx, item.id, "Kept", name === "keep" ? "No" : "Yes", name === "keep" ? "Yes" : "No", { kind: "keep", id: item.id, title: item.title, keep: name !== "keep" });
+					if (name === "keep") ctx.toast("Kept: not suggested again", "success", { id: "unkeep", label: "Undo", payload: { rowId: item.id } });
 					recompute(ctx);
 					break;
 				}
@@ -357,12 +379,6 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					store.addActivity({ id: `empty-${Date.now()}`, at: Date.now(), by, title: `Deleted ${entry.title} for good`, bytes: entry.bytes, results: [] });
 					store.save("hold", "activity");
 					break;
-				}
-				case "open-suggestion": {
-					const x = suggestions.find((s) => s.id === payload?.item);
-					if (!x) return false;
-					ctx.navigate(x.screen === "developer" ? "developer" : x.screen === "drives" ? "drives" : "overview", { select: x.id });
-					return;
 				}
 				case "import-profile":
 					importing.set(instance, { path: "" });

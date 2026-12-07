@@ -1,7 +1,7 @@
 # OnDisk architecture
 
-OnDisk is a portable Toolbelt plugin (protocol 3, SDK 0.12.0, Toolbelt 0.15.0+). One Bun process
-scans, suggests, applies reviewed steps and renders seven screens and a quick view.
+OnDisk is a portable Toolbelt plugin (protocol 3, SDK 0.17.0, Toolbelt 0.20.0+). One Bun process
+scans, suggests, applies reviewed steps, renders seven screens and sends its lines.
 
 ## Modules
 
@@ -27,6 +27,7 @@ scans, suggests, applies reviewed steps and renders seven screens and a quick vi
 | `src/hold.ts` | The holding area. |
 | `src/store.ts`, `src/settings.ts` | Data files, settings, decisions, trend and runway. |
 | `src/ui.ts` | Screens as pure functions of state. |
+| `src/lines.ts` | Lines for the menu bar popover, from the scan and the suggestions. No I/O. |
 
 ## Scanning
 
@@ -99,6 +100,31 @@ and `tm-exclude` (`tmutil addexclusion`).
 
 `prepare` refuses while an apply runs; a scan is read-only and stops.
 
+## Lines
+
+`recompute` (start, the end of a scan, a decision or settings change, the hourly check) sets the
+badge and replaces the plugin's lines (`ui.lines`, `src/lines.ts`):
+
+- **A nearly full drive** (the scan's `full:<mount>` issue, under 10% free): urgency `late`, id the
+  issue's id (its list item on Drives, the line's `screen`), "Macintosh HD has 41 GB left",
+  "9% free · 103 GB is safe to reclaim". Its facts are the safe suggestions that free space on
+  that drive, biggest first (five and a count when there are more than six); sizes are the checked
+  steps on that drive. One button, Review… (`review`, `leaves`), offered while something is safe
+  to reclaim there.
+- **Safe suggestions of 1 GB or more** (the ones the badge counts), biggest first, at most five:
+  urgency `later`, id the suggestion's id (its row on Overview), "<title> · <size>", the reason is
+  the suggestion's `why`, the facts its steps with sizes. A suggestion listed in a nearly full
+  drive's facts gets no line of its own. Buttons: Review… (`review`, `leaves`) and Not now
+  (`snooze`, in place).
+
+`review` from surface `lines` opens the draft for the event's instance and calls `ctx.navigate`:
+Overview with the suggestion selected, or Drives with the issue selected, where a `full:<mount>`
+row id reviews every safe step on that drive. The same action from a screen doesn't navigate.
+`snooze` answers with the toast "Hidden for 30 days" and `keep` with "Kept: not suggested again";
+each has an Undo button (`unsnooze`, `unkeep`, with the row id as payload). `apply` is
+`destructive`, so it can't be a line's button, and `keep` isn't one because it takes an item id,
+not a suggestion's.
+
 ## Holding area
 
 `~/.ondisk-hold` on the internal disk and `<drive>/.ondisk-hold` on others, each with
@@ -119,7 +145,8 @@ result. Data schema 1, no migration yet.
 
 Access `act`. Agents read every screen with their own views, open reviews (`view`), and their
 `apply` always asks the person (destructive), with `onPreview` listing the checked steps and
-commands. `trust-profile` is person-only. `snooze`, `keep` and `unkeep` record history and revert.
+commands. `trust-profile` is person-only. `snooze`, `unsnooze`, `keep` and `unkeep` record history and revert. Agents read the lines through
+`toolbelt_status`; they can't press their buttons.
 
 ## Sandbox
 
@@ -134,7 +161,8 @@ clean commands keep state in `fake.json`; git runs for real on scratch repositor
 
 - `test/units.test.ts`: identity, profile validation, parsers, runway and suggestion rules.
 - `test/plugin.test.ts`: the plugin in the SDK's fake host on the sandbox: every screen renders
-  without rejections, suggestions, declarations, an agent preview, cloning, holding and restoring,
+  without rejections, suggestions, declarations, the lines and their buttons (Review… navigation and
+  dialog, Not now and its Undo, a nearly full drive on a copy of the scan), an agent preview, cloning, holding and restoring,
   a dirty worktree refused at apply time, keep and its revert, and a refused profile import.
 - `scripts/verify-package.ts`: the built archive extracted alone, probed, started in sandbox mode,
-  every surface rendered and validated, prepared and shut down.
+  every screen rendered and validated, the lines checked, prepared and shut down.

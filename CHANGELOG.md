@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- OnDisk now shows in ToolBelt's menu bar popover as lines (and under "For you" on a paired device), replacing its quick view. A drive with under 10% free shows first, for example "Macintosh HD has 41 GB left · 9% free · 103 GB is safe to reclaim", listing the safe suggestions on that drive; Review… opens the main window on Drives with the review of those steps. The biggest safe suggestions of 1 GB or more (up to five; not the ones a nearly full drive already lists) follow, each with its steps and sizes: Review… opens its review on Overview, Not now hides it for 30 days. Nothing is removed from the popover: Apply stays in the review.
+- Not now and Keep now confirm with a toast ("Hidden for 30 days", "Kept: not suggested again") that has an Undo button, on every screen.
+- Requires ToolBelt 0.20.0 (SDK 0.17.0).
 
 ## 0.1.0-rc.1 — 2026-12-02
 - First version: OnDisk shows what's on your disks and USB drives and suggests how to reclaim space, asking before anything changes.

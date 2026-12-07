@@ -21,7 +21,10 @@ removes things the way each app does. It suggests; you review and confirm every 
 - **Apps**: the app profiles in use, import and export.
 - **Settings**: project folders, thresholds, how long removed items are kept, scan schedule.
 
-The menu bar quick view shows each drive and the top suggestions.
+In ToolBelt's menu bar popover (and "For you" on a paired device) OnDisk shows a drive that is
+nearly full, with what's safe to reclaim on it, and the biggest safe suggestions of 1 GB or more.
+Review… opens the review in the main window; Not now hides a suggestion for 30 days, with Undo.
+Nothing is removed from the popover.
 
 ## How it stays safe
 
