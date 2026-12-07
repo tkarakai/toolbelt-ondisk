@@ -1,12 +1,13 @@
 // The plugin end to end in the SDK's fake host, on the sandbox fixture: scan, suggestions, review,
-// apply, holding area, restore, keep, declarations and agent previews.
+// lines, apply, holding area, restore, keep, declarations and agent previews.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeHost } from "@toolbelt/sdk/testing";
 import type { Node } from "@toolbelt/sdk";
 import { createPlugin } from "../src/plugin";
+import { sandboxEnv } from "../src/sandbox";
 
 const dir = mkdtempSync(join(tmpdir(), "ondisk-test-"));
 const host = fakeHost(createPlugin({ dir }), { sandbox: true });
@@ -34,7 +35,7 @@ const until = async (check: () => boolean, ms = 60_000) => {
 const idle = (surface = "screen:overview") => String((host.tree(surface) as { summary?: string })?.summary ?? "").startsWith("Scanned");
 
 beforeAll(async () => {
-	await host.hello(["ui.core", "ui.action-key", "lifecycle", "ui.rich-fields", "navigate", "ui.list-open", "ui.timeline", "ui.history"]);
+	await host.hello(["ui.core", "ui.action-key", "lifecycle", "ui.rich-fields", "navigate", "ui.timeline", "ui.lines", "ui.history"]);
 	await host.open("screen:overview");
 	await until(() => text(host.tree("screen:overview")).includes("Scanned"), 120_000);
 }, 180_000);
@@ -45,7 +46,7 @@ afterAll(() => {
 
 describe("scan and suggestions", () => {
 	test("renders every screen without rejections", async () => {
-		for (const s of ["screen:overview", "screen:models", "screen:drives", "screen:developer", "screen:holding", "screen:apps", "screen:settings", "quick"]) await host.open(s);
+		for (const s of ["screen:overview", "screen:models", "screen:drives", "screen:developer", "screen:holding", "screen:apps", "screen:settings"]) await host.open(s);
 		expect(host.rejected).toEqual([]);
 		expect(host.invalid).toEqual([]);
 		expect(text(host.tree("screen:overview"))).toContain("Sandbox: fake drives and apps");
@@ -94,6 +95,111 @@ describe("declarations", () => {
 		expect(a.review.effect).toBe("view");
 		expect(a["trust-profile"]).toMatchObject({ effect: "write", agent: false });
 		expect(host.declarations.history).toEqual({ exclude: ["cache", "sandbox"] });
+	});
+});
+
+describe("lines", () => {
+	const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.rich-fields", "navigate", "ui.timeline", "ui.lines", "ui.history"];
+	const dialogOf = (h: typeof host, surface: string) => (h.tree(surface) as Extract<Node, { type: "page" }>).dialog;
+
+	test("the biggest safe suggestions are lines for later, with Review and Not now", () => {
+		const rows = find(host.tree("screen:overview"), "suggestions")!.rows;
+		expect(host.lines.length).toBeGreaterThan(0);
+		expect(host.lines.length).toBeLessThanOrEqual(5);
+		expect(host.invalid).toEqual([]);
+		for (const l of host.lines) {
+			const row = rows.find((r) => r.id === l.id)!;
+			expect(row).toBeDefined();
+			expect(l.urgency).toBe("later");
+			expect(l.title).toContain((row.cells.title as { text: string }).text.slice(0, 40));
+			expect(l.title).toMatch(/ · [\d.]+ (GB|TB)$/);
+			expect(l.reason).toBeTruthy();
+			expect(l.detail!.facts!.length).toBeGreaterThan(0);
+			expect(l.detail!.facts!.length).toBeLessThanOrEqual(6);
+			// Apply and Keep are never a line's buttons: Apply deletes, Keep takes an item, not a suggestion.
+			expect(l.actions).toEqual([{ id: "review", label: "Review…", leaves: true }, { id: "snooze", label: "Not now" }]);
+		}
+		const sizes = host.lines.map((l) => rows.findIndex((r) => r.id === l.id));
+		expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+	});
+
+	test("Review… shows Overview with the suggestion selected and opens its review there", async () => {
+		const line = host.lines[0]!;
+		const r = await host.line(line.id, "review");
+		expect(r.handled).toBe(true);
+		expect(r.navigations).toEqual([{ screen: "overview", select: line.id }]);
+		const dialog = dialogOf(host, "screen:overview")!;
+		expect(dialog.id).toBe("review");
+		expect(line.title).toContain(dialog.title);
+		expect(text(dialog)).toContain("Nothing has run yet");
+		// The same action from a screen stays where it is.
+		const same = await host.event("screen:overview", "review", { rowId: line.id });
+		expect(same.navigations).toEqual([]);
+		await host.event("screen:overview", "dialog-close", { dialog: "review" });
+		expect(dialogOf(host, "screen:overview")).toBeUndefined();
+	});
+
+	test("Not now hides the suggestion in place with a toast, and Undo brings it back", async () => {
+		const line = host.lines[0]!;
+		const badge = host.lines.length;
+		const r = await host.line(line.id, "snooze");
+		expect(r.navigations).toEqual([]);
+		expect(r.toasts.map((t) => [t.text, t.action])).toEqual([["Hidden for 30 days", { id: "unsnooze", label: "Undo", payload: { rowId: line.id } }]]);
+		expect(r.records[0]).toMatchObject({ row: line.id, field: "Suggestion", from: "Shown", to: "Hidden for 30 days" });
+		expect(host.lines.some((l) => l.id === line.id)).toBe(false);
+		expect(find(host.tree("screen:overview"), "suggestions")!.rows.some((x) => x.id === line.id)).toBe(false);
+		const undo = await host.event("toast", "unsnooze", r.toasts[0]!.action!.payload);
+		expect(undo.handled).toBe(true);
+		expect(undo.records[0]).toMatchObject({ row: line.id, field: "Suggestion", from: "Hidden for 30 days", to: "Shown" });
+		expect(host.lines.length).toBe(badge);
+		expect(host.lines[0]!.id).toBe(line.id);
+		expect(JSON.parse(readFileSync(join(dir, "decisions.json"), "utf8")).snoozed[line.id]).toBeUndefined();
+		expect((await host.event("toast", "unsnooze", { rowId: line.id })).handled).toBe(false);
+	});
+
+	test("a nearly full drive is a late line that lists what's safe to reclaim and reviews it on Drives", async () => {
+		// The same scan with 41 GB left on the internal disk, in a second data folder on the same sandbox.
+		const full = mkdtempSync(join(tmpdir(), "ondisk-full-"));
+		const scan = JSON.parse(readFileSync(join(dir, "cache", "scan.json"), "utf8"));
+		const v = scan.volumes.find((x: { mount: string }) => x.mount === "/");
+		v.free = 41e9;
+		scan.issues.push({ id: "full:/", volume: "/", tone: "danger", title: `${v.name} is 98% full.`, detail: "macOS needs room for updates and memory swap; APFS also slows down when nearly full." });
+		mkdirSync(join(full, "cache"));
+		writeFileSync(join(full, "cache", "scan.json"), JSON.stringify(scan));
+		const h = fakeHost(createPlugin({ dir: full, env: await sandboxEnv(join(dir, "sandbox"), false) }), { sandbox: true });
+		try {
+			await h.hello(CAPS);
+			expect(h.invalid).toEqual([]);
+			const line = h.lines[0]!;
+			expect(line).toMatchObject({ id: "full:/", urgency: "late", title: "Macintosh HD has 41.0 GB left", screen: "drives", actions: [{ id: "review", label: "Review…", leaves: true }] });
+			expect(line.reason).toMatch(/^2% free · [\d.]+ (GB|TB) is safe to reclaim$/);
+			expect(line.detail!.note).toContain("macOS needs room");
+			const facts = line.detail!.facts!;
+			expect(facts.length).toBeGreaterThan(1);
+			expect(facts.length).toBeLessThanOrEqual(6);
+			expect(facts[0]!.label).toMatch(/GB|TB/);
+			// What the drive's line lists isn't repeated as lines of its own.
+			const titles = facts.map((f) => f.value);
+			for (const l of h.lines.slice(1)) {
+				expect(l.urgency).toBe("later");
+				expect(titles.some((t) => l.title.startsWith(t))).toBe(false);
+			}
+			expect(h.lines.every((l) => l.actions?.every((a) => a.id !== "apply" && a.id !== "keep"))).toBe(true);
+
+			await h.open("screen:drives");
+			expect(text(h.tree("screen:drives"))).toContain('"id":"full:/"');
+			const r = await h.line("full:/", "review");
+			expect(r.navigations).toEqual([{ screen: "drives", select: "full:/" }]);
+			const dialog = dialogOf(h, "screen:drives")!;
+			expect(dialog.title).toBe("Free space on Macintosh HD");
+			expect(dialog.description).toContain("41.0 GB left");
+			for (const t of titles.filter((t) => !/more safe suggestions/.test(t))) expect(h.lines.some((l) => l.title.startsWith(t))).toBe(false);
+			expect(text(dialog)).toContain("cp -c (APFS clone)");
+			await h.event("screen:drives", "dialog-close", { dialog: "review" });
+		} finally {
+			h.close();
+			rmSync(full, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -160,9 +266,15 @@ describe("review and apply", () => {
 		const id = "ollama:models:deepseek-r1:32b";
 		const r = await host.event("screen:models", "keep", { rowId: id });
 		expect(r.records[0]).toMatchObject({ row: id, field: "Kept", from: "No", to: "Yes" });
+		expect(r.toasts.map((t) => [t.text, t.action])).toEqual([["Kept: not suggested again", { id: "unkeep", label: "Undo", payload: { rowId: id } }]]);
 		expect(text(find(host.tree("screen:overview"), "suggestions"))).not.toContain("deepseek-r1:32b");
 		const back = await host.revert({ row: id, name: "keep", revert: r.records[0]!.revert });
 		expect(back.handled).toBe(true);
+		// The toast's Undo takes a keep back too.
+		await host.event("screen:models", "keep", { rowId: id });
+		const undo = await host.event("toast", "unkeep", { rowId: id });
+		expect(undo.records[0]).toMatchObject({ row: id, field: "Kept", from: "Yes", to: "No" });
+		expect(undo.toasts).toEqual([]);
 		const decisions = JSON.parse(readFileSync(join(dir, "decisions.json"), "utf8"));
 		expect(decisions.keep[id]).toBeUndefined();
 	});

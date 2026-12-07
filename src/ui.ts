@@ -33,16 +33,16 @@ const volumeName = (scan: ScanResult | undefined, mount: string) => scan?.volume
 export const ACTIONS = {
 	rescan: { effect: "write", describe: "Scans the drives again. Reads only; changes nothing on disk." },
 	"review-all": { effect: "view", describe: "Opens the review of every safe suggestion. Nothing runs until Apply." },
-	review: { effect: "view", describe: "Opens the review of one suggestion (rowId). Nothing runs until Apply." },
+	review: { effect: "view", describe: "Opens the review of one suggestion (rowId), or of the safe suggestions on a nearly full drive (rowId full:<mount>). Nothing runs until Apply." },
 	"review-item": { effect: "view", describe: "Opens a review that removes one item (rowId) the way its app does. Nothing runs until Apply." },
 	apply: { effect: "destructive", preview: true, describe: "Runs the checked steps of the open review: moves files to the holding area, runs apps' own cleanup commands, removes clean worktrees." },
 	snooze: { effect: "write", revert: true, describe: "Hides a suggestion (rowId) for 30 days." },
+	unsnooze: { effect: "write", revert: true, describe: "Shows a hidden suggestion (rowId) again." },
 	keep: { effect: "write", revert: true, describe: "Keeps an item (rowId): OnDisk never suggests removing it." },
 	unkeep: { effect: "write", revert: true, describe: "Stops keeping an item (rowId)." },
 	reveal: { effect: "external", describe: "Shows the item in Finder." },
 	restore: { effect: "write", describe: "Puts a held item (rowId) back where it was." },
 	"empty-held": { effect: "destructive", describe: "Deletes a held item (rowId) for good." },
-	"open-suggestion": { effect: "view" },
 	"import-profile": { effect: "view", describe: "Opens the dialog to import an app profile from a JSON file." },
 	"import-save": { effect: "write", describe: "Imports the app profile at the dialog's path." },
 	"export-profile": { effect: "external", describe: "Saves an app profile (rowId) as JSON in Downloads." },
@@ -524,26 +524,6 @@ export function settings(s: UIState): Node[] {
 				],
 			},
 	];
-}
-
-export function quick(s: UIState): Node {
-	const scan = s.data.scan;
-	return {
-		type: "stack",
-		gap: 8,
-		children: [
-			...jobNode(s),
-			...(scan?.volumes ?? []).map((v): Node => ({ type: "progress", label: `${v.name} — ${gb(v.free)} free`, value: pct(v), tone: pct(v) > 0.9 ? "danger" : pct(v) > 0.8 ? "warning" : "default" })),
-			{
-				type: "list",
-				id: "quick-suggestions",
-				items: s.suggestions.slice(0, 6).map((x) => ({ id: x.id, title: x.title, meta: x.bytes ? gb(x.bytes) : x.backup ? `${gb(x.backup)} backup` : "", dot: x.confidence === "safe" ? "success" : "warning" })),
-				empty: { title: scan ? "Nothing to suggest" : "Not scanned yet", icon: "sparkles" },
-				open: { id: "open-suggestion", label: "Open" },
-			},
-			{ type: "text", tone: "muted", text: scannedText(s) },
-		],
-	};
 }
 
 export const pageSummary = scannedText;
