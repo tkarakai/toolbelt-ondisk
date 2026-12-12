@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { dataDir, InvalidInput, PERSON, type Context, type EventInfo, type Node, type PluginDefinition } from "@toolbelt/sdk";
 import { applySteps } from "./apply";
 import { expand, realEnv, type Env } from "./env";
-import { emptyEntry, restoreEntry } from "./hold";
+import { emptyEntry, restoreEntry, type HoldEntry } from "./hold";
 import { fullVolume, lines, safeOn, WORTH_A_LINE } from "./lines";
 import type { Item, Step, Suggestion, TrendPoint } from "./model";
 import { loadProfiles, type LoadedProfile } from "./profiles/registry";
@@ -13,7 +13,7 @@ import { profileProblems, type Profile } from "./profiles/schema";
 import { sandboxEnv } from "./sandbox";
 import { scan } from "./scan";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
-import { Store } from "./store";
+import { Store, type Activity } from "./store";
 import { gb, removalStep, suggest } from "./suggest";
 import * as ui from "./ui";
 import { volumeOf } from "./volumes";
@@ -236,6 +236,11 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 			const instance = event.instance;
 			const rowId: string | undefined = payload?.rowId;
 			const by = event.origin === "agent" ? `${event.agent ?? "An agent"} (you approved)` : "You";
+			/** The held entries an event names: one row's actions send `rowId`, bulk actions `rowIds`. */
+			const heldEntries = (p: any): HoldEntry[] => {
+				const ids = new Set<string>(Array.isArray(p?.rowIds) ? p.rowIds : p?.rowId ? [p.rowId] : []);
+				return store.hold.filter((e) => ids.has(e.id));
+			};
 			switch (name) {
 				case "rescan":
 					if (job) return false;
@@ -357,27 +362,39 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					return;
 				}
 				case "restore": {
-					const entry = store.hold.find((e) => e.id === rowId);
-					if (!entry) return false;
-					try {
-						await restoreEntry(entry);
-					} catch (error) {
-						throw new InvalidInput((error as Error).message);
+					const entries = heldEntries(payload);
+					if (!entries.length) return false;
+					const results: Activity["results"] = [];
+					const restored: HoldEntry[] = [];
+					for (const entry of entries) {
+						try {
+							await restoreEntry(entry);
+							restored.push(entry);
+							results.push({ title: entry.title, ok: true, message: "Restored", bytes: 0 });
+						} catch (error) {
+							results.push({ title: entry.title, ok: false, message: (error as Error).message, bytes: 0 });
+						}
 					}
-					store.hold = store.hold.filter((e) => e !== entry);
-					store.addActivity({ id: `restore-${Date.now()}`, at: Date.now(), by, title: `Restored ${entry.title}`, bytes: 0, results: entry.files.map((f) => ({ title: f.from, ok: true, message: "Restored", bytes: 0 })) });
+					store.hold = store.hold.filter((e) => !restored.includes(e));
+					if (entries.length === 1 && !restored.length) throw new InvalidInput(results[0]!.message);
+					const title = entries.length === 1 ? `Restored ${entries[0]!.title}` : `Restored ${restored.length} of ${entries.length} items`;
+					store.addActivity({ id: `restore-${Date.now()}`, at: Date.now(), by, title, bytes: 0, results: entries.length === 1 ? entries[0]!.files.map((f) => ({ title: f.from, ok: true, message: "Restored", bytes: 0 })) : results });
 					store.save("hold", "activity");
-					ctx.toast(`Restored ${entry.title}`, "success");
-					void startScan(ctx, false);
+					const failed = entries.length - restored.length;
+					ctx.toast(`${title}${failed ? ` · ${failed} couldn't be (see Activity)` : ""}`, restored.length ? "success" : "error");
+					if (restored.length) void startScan(ctx, false);
 					break;
 				}
 				case "empty-held": {
-					const entry = store.hold.find((e) => e.id === rowId);
-					if (!entry) return false;
-					await emptyEntry(entry);
-					store.hold = store.hold.filter((e) => e !== entry);
-					store.addActivity({ id: `empty-${Date.now()}`, at: Date.now(), by, title: `Deleted ${entry.title} for good`, bytes: entry.bytes, results: [] });
+					const entries = heldEntries(payload);
+					if (!entries.length) return false;
+					for (const entry of entries) await emptyEntry(entry);
+					store.hold = store.hold.filter((e) => !entries.includes(e));
+					const bytes = entries.reduce((t, e) => t + e.bytes, 0);
+					const title = entries.length === 1 ? `Deleted ${entries[0]!.title} for good` : `Deleted ${entries.length} held items for good`;
+					store.addActivity({ id: `empty-${Date.now()}`, at: Date.now(), by, title, bytes, results: entries.length === 1 ? [] : entries.map((e) => ({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes })) });
 					store.save("hold", "activity");
+					if (entries.length > 1) ctx.toast(`Freed ${gb(bytes)}`, "success");
 					break;
 				}
 				case "import-profile":

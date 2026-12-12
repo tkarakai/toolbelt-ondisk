@@ -133,6 +133,12 @@ files, size, who removed it and when it expires. Restore renames back and refuse
 new is at the original path; a drive move's restore removes the link and the drive copy. Expired
 entries are deleted on start and hourly in active mode.
 
+The screen's table fills the page, so whatever sits below it must stay short: the Activity card
+shows the latest 8 entries, and an entry with more than 6 results shows a count of what was done
+and only the failures. Restore and Delete now work on one row (`rowId`) or on the checked rows
+(`rowIds`, the table's bulk actions); a bulk restore restores what it can and records the rest as
+failures.
+
 ## Data
 
 The data folder holds `settings.json`, `decisions.json` (keep, snoozed, trusted profiles, shared

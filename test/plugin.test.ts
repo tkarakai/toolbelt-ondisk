@@ -250,6 +250,26 @@ describe("review and apply", () => {
 		expect(existsSync(partial)).toBe(true);
 	}, 60_000);
 
+	test("held items can be restored together with a bulk action", async () => {
+		await until(() => idle());
+		await until(() => !!find(host.tree("screen:overview"), "suggestions")?.rows.some((r) => text(r.cells.title).includes("Unfinished downloads")));
+		const sug = find(host.tree("screen:overview"), "suggestions")!.rows.find((r) => text(r.cells.title).includes("Unfinished downloads"))!;
+		await host.event("screen:overview", "review", { rowId: sug.id });
+		await host.event("screen:overview", "apply", { dialog: "review" });
+		const partial = join(dir, "sandbox", "home", ".cache/huggingface/hub/models--mlx-community--Qwen3.8-27B-8bit/blobs/e9d93d15.incomplete");
+		await until(() => !existsSync(partial));
+		await host.open("screen:holding");
+		await until(() => (find(host.tree("screen:holding"), "holding")?.rows.length ?? 0) > 0);
+		const table = find(host.tree("screen:holding"), "holding")!;
+		expect(table.bulkActions?.map((a) => a.id)).toEqual(["restore", "empty-held"]);
+		await until(() => idle("screen:holding"));
+		const back = await host.event("screen:holding", "restore", { rowIds: table.rows.map((r) => r.id) });
+		expect(back.handled).toBe(true);
+		expect(back.error).toBeUndefined();
+		expect(existsSync(partial)).toBe(true);
+		await until(() => (find(host.tree("screen:holding"), "holding")?.rows.length ?? 1) === 0);
+	}, 60_000);
+
 	test("a dirty worktree is refused at apply time even if it was reviewed", async () => {
 		await until(() => idle());
 		await host.open("screen:developer");

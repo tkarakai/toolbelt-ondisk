@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Holding area: the list of held items stays visible after a big apply. The activity below it used to list every step and squeezed the list out of view, hiding Restore and Delete now. Each activity entry now shows at most a few lines (what was skipped and why, plus a count of what was done), and only the latest entries.
+- Holding area: check several held items, or all of them, to restore or delete them together.
 
 ## 0.1.0-rc.2 — 2026-12-07
 - OnDisk now shows in ToolBelt's menu bar popover as lines (and under "For you" on a paired device), replacing its quick view. A drive with under 10% free shows first, for example "Macintosh HD has 41 GB left · 9% free · 103 GB is safe to reclaim", listing the safe suggestions on that drive; Review… opens the main window on Drives with the review of those steps. The biggest safe suggestions of 1 GB or more (up to five; not the ones a nearly full drive already lists) follow, each with its steps and sizes: Review… opens its review on Overview, Not now hides it for 30 days. Nothing is removed from the popover: Apply stays in the review.
