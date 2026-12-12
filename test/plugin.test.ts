@@ -228,6 +228,7 @@ describe("review and apply", () => {
 		expect(existsSync(join(home, ".lmstudio/models/mlx-community/Qwen3.8-27B-8bit/model-00001-of-00006.safetensors"))).toBe(true);
 		expect(lstatSync(join(home, ".cache/huggingface/hub/models--mlx-community--Qwen3.8-27B-8bit/snapshots/abc123/model-00001-of-00006.safetensors")).isSymbolicLink()).toBe(true);
 		await host.open("screen:holding");
+		await host.event("screen:holding", "activity", {});
 		expect(text(host.tree("screen:holding"))).toContain("Applied 1 of 1 step");
 	}, 60_000);
 
@@ -247,7 +248,7 @@ describe("review and apply", () => {
 		const back = await host.event("screen:holding", "restore", { rowId: held.id });
 		expect(back.handled).toBe(true);
 		expect(back.error).toBeUndefined();
-		expect(existsSync(partial)).toBe(true);
+		await until(() => existsSync(partial));
 	}, 60_000);
 
 	test("held items can be restored together with a bulk action", async () => {
@@ -266,7 +267,7 @@ describe("review and apply", () => {
 		const back = await host.event("screen:holding", "restore", { rowIds: table.rows.map((r) => r.id) });
 		expect(back.handled).toBe(true);
 		expect(back.error).toBeUndefined();
-		expect(existsSync(partial)).toBe(true);
+		await until(() => existsSync(partial));
 		await until(() => (find(host.tree("screen:holding"), "holding")?.rows.length ?? 1) === 0);
 	}, 60_000);
 
@@ -276,6 +277,8 @@ describe("review and apply", () => {
 		const row = find(host.tree("screen:developer"), "developer")!.rows.find((r) => r.id.includes("fix-cart"))!;
 		await host.event("screen:developer", "review-item", { rowId: row.id });
 		await host.event("screen:developer", "apply", { dialog: "review" });
+		await host.open("screen:holding");
+		await host.event("screen:holding", "activity", {});
 		await until(() => text(host.tree("screen:holding")).includes("uncommitted changes"), 30_000);
 		expect(existsSync(join(dir, "sandbox", "home", "worktrees", "shop", "fix-cart", "cart.ts"))).toBe(true);
 	}, 60_000);

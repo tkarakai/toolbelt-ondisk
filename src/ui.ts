@@ -10,7 +10,8 @@ import { runway } from "./store";
 import { gb, ownerName } from "./suggest";
 import { lastUsed, useCount } from "./usage";
 
-export type Job = { kind: "scan" | "apply"; text: string; fraction?: number; at: number };
+/** What OnDisk is busy with: a scan, an apply, or restoring/deleting held items. */
+export type Job = { kind: "scan" | "apply" | "hold"; text: string; fraction?: number; at: number };
 
 export type UIState = {
 	data: Data;
@@ -43,6 +44,7 @@ export const ACTIONS = {
 	reveal: { effect: "external", describe: "Shows the item in Finder." },
 	restore: { effect: "write", describe: "Puts held items (rowId, or rowIds) back where they were." },
 	"empty-held": { effect: "destructive", describe: "Deletes held items (rowId, or rowIds) for good." },
+	activity: { effect: "view", describe: "Opens the activity: what OnDisk did, and what it skipped and why." },
 	"import-profile": { effect: "view", describe: "Opens the dialog to import an app profile from a JSON file." },
 	"import-save": { effect: "write", describe: "Imports the app profile at the dialog's path." },
 	"export-profile": { effect: "external", describe: "Saves an app profile (rowId) as JSON in Downloads." },
@@ -61,7 +63,7 @@ const jobNode = (s: UIState): Node[] => (s.job ? [{ type: "progress", label: s.j
 
 const scannedText = (s: UIState) => {
 	const scan = s.data.scan;
-	if (s.job) return s.job.kind === "scan" ? "Scanning…" : "Applying changes…";
+	if (s.job) return s.job.kind === "scan" ? "Scanning…" : s.job.kind === "hold" ? "Working on the holding area…" : "Applying changes…";
 	if (!scan) return "Not scanned yet";
 	const min = Math.round((s.now - scan.at) / 60_000);
 	return `Scanned ${min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`}${s.sandbox ? " · Sandbox: fake drives and apps" : ""}`;
@@ -397,8 +399,8 @@ export function developer(s: UIState): Node[] {
 	];
 }
 
-const ACTIVITY_ENTRIES = 8;
-const ACTIVITY_LINES = 6;
+const ACTIVITY_ENTRIES = 50;
+const ACTIVITY_LINES = 12;
 
 /** An activity entry's text, at most ACTIVITY_LINES lines: failures first, then successes. */
 export function activityText(a: Activity): string {
@@ -412,22 +414,21 @@ export function activityText(a: Activity): string {
 	return [`${done} done${failed.length ? ` · ${failed.length} skipped` : ""}`, ...shown, ...(more ? [`- and ${more} more skipped`] : [])].join("\n");
 }
 
+/** The holding screen's toolbar: Activity… first, then the usual buttons. */
+export const holdingToolbar = (s: UIState): Action[] => toolbar(s, [{ id: "activity", label: "Activity…", icon: "history" }]);
+
+/**
+ * The holding area. The table fills the page, so nothing long may sit beside it: a tall sibling
+ * squeezes it to no rows, and the page doesn't scroll. The activity lives in its own dialog.
+ */
 export function holding(s: UIState): Node[] {
 	const held = [...s.data.hold].sort((a, b) => b.at - a.at);
 	const total = held.reduce((t, e) => t + e.bytes, 0);
 	const internal = s.data.scan?.volumes.find((v) => v.internal);
-	// The activity stays short: the holding table above it fills the page, and a long card below
-	// would squeeze it to nothing. Failures are listed; successes are counted past a few.
-	const entries: TimelineEntry[] = s.data.activity.slice(0, ACTIVITY_ENTRIES).map((a: Activity) => ({
-		id: a.id,
-		at: a.at,
-		author: a.by,
-		title: `${a.title}${a.bytes ? ` · ${gb(a.bytes)}` : ""}`,
-		text: activityText(a),
-	}));
+	const busy = !!s.job;
 	return [
 		...jobNode(s),
-		...(internal?.snapshots ? [{ type: "text", tone: "muted", text: `Space you free on ${internal.name} may not show at once: ${internal.snapshots} Time Machine local snapshots still hold removed files until they expire (within a day).` } as Node] : []),
+		{ type: "text", tone: "muted", text: `${held.length} held · ${gb(total)} · kept for ${s.data.settings.holdDays} days, then deleted.${internal?.snapshots ? ` Space you free on ${internal.name} may not show at once: ${internal.snapshots} Time Machine local snapshots still hold removed files until they expire (within a day).` : ""}` },
 		{
 			type: "table",
 			id: "holding",
@@ -445,19 +446,29 @@ export function holding(s: UIState): Node[] {
 				}),
 			),
 			actions: [
-				{ id: "restore", label: "Restore", icon: "undo-2", inline: true },
+				{ id: "restore", label: "Restore", icon: "undo-2", inline: true, disabled: busy },
 				{ id: "reveal", label: "Show in Finder", icon: "folder-open", group: "open" },
-				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete this for good? It can't be restored afterwards.", group: "delete" },
+				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete this for good? It can't be restored afterwards.", group: "delete", disabled: busy },
 			],
 			bulkActions: [
-				{ id: "restore", label: "Restore", icon: "undo-2" },
-				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete the checked items for good? They can't be restored afterwards." },
+				{ id: "restore", label: "Restore", icon: "undo-2", disabled: busy },
+				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete the checked items for good? They can't be restored afterwards.", disabled: busy },
 			],
 			empty: { title: "The holding area is empty", description: "Removed files wait here before they're deleted for good.", icon: "archive" },
 		},
-		{ type: "text", tone: "muted", text: `${held.length} held · ${gb(total)} · kept for ${s.data.settings.holdDays} days, then deleted.` },
-		{ type: "card", title: "Activity", children: [{ type: "timeline", id: "activity", entries, empty: { title: "Nothing done yet", icon: "history" } }] },
 	];
+}
+
+/** The activity, newest first, in a dialog that scrolls. */
+export function activityDialog(s: UIState): Extract<Node, { type: "page" }>["dialog"] {
+	const entries: TimelineEntry[] = s.data.activity.slice(0, ACTIVITY_ENTRIES).map((a: Activity) => ({
+		id: a.id,
+		at: a.at,
+		author: a.by,
+		title: `${a.title}${a.bytes ? ` · ${gb(a.bytes)}` : ""}`,
+		text: activityText(a),
+	}));
+	return { id: "activity", title: "Activity", description: "What OnDisk did, and what it skipped and why.", wide: true, resizable: true, children: [{ type: "timeline", id: "activity", entries, empty: { title: "Nothing done yet", icon: "history" } }] };
 }
 
 export function apps(s: UIState, importing?: { path: string; error?: string }): { nodes: Node[]; dialog?: Extract<Node, { type: "page" }>["dialog"] } {

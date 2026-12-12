@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Holding area: the held items fill the screen, also with items checked. The activity moved to its own window (Activity… in the toolbar), where it scrolls.
+- Holding area: Restore and Delete now show their progress (which item, how much space is freed so far), and both buttons are disabled until they finish. The list shrinks as each item is done, so nothing is lost if OnDisk stops halfway.
 
 ## 0.1.0-rc.3 — 2026-12-12
 - Holding area: the list of held items stays visible after a big apply. The activity below it used to list every step and squeezed the list out of view, hiding Restore and Delete now. Each activity entry now shows at most a few lines (what was skipped and why, plus a count of what was done), and only the latest entries.

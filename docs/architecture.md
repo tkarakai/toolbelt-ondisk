@@ -133,9 +133,14 @@ files, size, who removed it and when it expires. Restore renames back and refuse
 new is at the original path; a drive move's restore removes the link and the drive copy. Expired
 entries are deleted on start and hourly in active mode.
 
-The screen's table fills the page, so whatever sits below it must stay short: the Activity card
-shows the latest 8 entries, and an entry with more than 6 results shows a count of what was done
-and only the failures. Restore and Delete now work on one row (`rowId`) or on the checked rows
+The screen's table fills the page, so nothing tall may sit beside it: a tall sibling squeezes the
+table to no rows, and the page doesn't scroll. The screen holds only the progress bar, one line
+of totals and the table; the activity opens from the toolbar's Activity… in a dialog that scrolls
+(the latest 50 entries; an entry with more than 12 results shows a count of what was done and the
+failures). Restore and Delete now take one row (`rowId`) or the checked rows (`rowIds`, the
+table's bulk actions) and run as a `hold` job: a progress bar names the item and the space freed
+so far, both actions are disabled until it ends, and each finished item leaves `hold.json` at
+once, so stopping halfway loses nothing. Failures are recorded in the activity. Restore and Delete now work on one row (`rowId`) or on the checked rows
 (`rowIds`, the table's bulk actions); a bulk restore restores what it can and records the rest as
 failures.
 
