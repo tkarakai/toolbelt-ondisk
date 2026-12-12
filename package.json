@@ -13,7 +13,7 @@
     "release:plugin:retry": "bun run --bun toolbelt-release plugin:retry"
   },
   "dependencies": {
-    "@toolbelt/sdk": "https://github.com/tkarakai/toolbelt/releases/download/sdk-v0.17.0/toolbelt-sdk-0.17.0.tgz"
+    "@toolbelt/sdk": "https://github.com/tkarakai/toolbelt/releases/download/sdk-v0.18.1/toolbelt-sdk-0.18.1.tgz"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
