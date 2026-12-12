@@ -60,7 +60,8 @@ beforeAll(async () => {
 	entries.push({ id: "half", title: "half deleted", at: now - 1000, expires: now + 86_400_000, by: "You", bytes: 2e8, after: "rebuild", deleting: now - 5000, files: [{ from: join(home, "Projects", "h", ".venv"), to: join(holdRoot, "half", "0-venv") }] });
 	writeFileSync(join(dir, "hold.json"), JSON.stringify(entries));
 
-	host = fakeHost(createPlugin({ dir }), { sandbox: true });
+	// Every progress step repaints, so the test sees each one however fast the machine deletes.
+	host = fakeHost(createPlugin({ dir, repaintMs: 0 }), { sandbox: true });
 	await host.hello(["ui.core", "ui.action-key", "lifecycle", "ui.rich-fields", "navigate", "ui.timeline", "ui.lines", "ui.history"]);
 	await host.open("screen:holding");
 	await until(() => !!tree() && !busy(), 120_000);
@@ -122,21 +123,27 @@ describe("deleting held items", () => {
 	test("deleting the rest shows progress, shrinks the list as it goes and never leaves the holding area", async () => {
 		await host.event("screen:holding", "empty-held", { rowIds: table().rows.map((r) => r.id) });
 		const before = toasts().length;
-		const counts = new Set<number>();
-		let sawProgress = false;
-		let sawStop = false;
-		let sawDisabled = false;
+		const from = host.messages.length;
+		const start = table().rows.length;
 		await host.event("screen:holding", "delete-held", { dialog: "delete-held" });
-		await until(() => {
-			const t = tree();
-			if (t.children.some((n) => n.type === "progress")) sawProgress = true;
-			if (t.actions?.some((a) => a.id === "stop-hold")) sawStop = true;
-			if (table().bulkActions?.every((a) => a.disabled)) sawDisabled = true;
-			counts.add(table().rows.length);
-			return toasts().length > before && !busy();
-		});
-		expect(sawProgress && sawStop && sawDisabled).toBe(true);
-		expect(counts.size).toBeGreaterThan(2);
+		await until(() => toasts().length > before && !busy());
+		// Every screen the plugin sent while it worked, in order.
+		const pages = host.messages
+			.slice(from)
+			.filter((m) => (m as { type?: string; surface?: string }).type === "render" && (m as { surface?: string }).surface === "screen:holding")
+			.map((m) => (m as unknown as { tree: Extract<Node, { type: "page" }> }).tree);
+		// Screens sent while deleting (the rescan after it has a progress bar of its own).
+		const working = pages.filter((p) => p.summary === "Working on the holding area…");
+		expect(working.length).toBeGreaterThan(0);
+		for (const p of working) {
+			expect(p.actions?.some((a) => a.id === "stop-hold")).toBe(true);
+			const t = p.children.find((n) => n.type === "table") as Extract<Node, { type: "table" }>;
+			expect(t.bulkActions?.every((a) => a.disabled)).toBe(true);
+		}
+		// The list shrinks one item at a time: every count from the start down to the one refused.
+		const counts = pages.map((p) => (p.children.find((n) => n.type === "table") as Extract<Node, { type: "table" }>).rows.length);
+		for (let n = start; n >= 1; n--) expect(counts).toContain(n);
+		expect(counts.every((n, i) => i === 0 || n <= counts[i - 1]!)).toBe(true);
 		// Only the stray record is left: it points outside the holding area, so it was refused.
 		expect(heldOnDisk().map((e) => e.id)).toEqual(["stray"]);
 		expect(table().rows.map((r) => r.id)).toEqual(["stray"]);

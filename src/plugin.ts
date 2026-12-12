@@ -24,6 +24,8 @@ export type PluginOptions = {
 	/** Overrides for tests: the system and the data folder. */
 	env?: Env;
 	dir?: string;
+	/** Least time between progress repaints (ms, default 400). Tests use 0 to see every step. */
+	repaintMs?: number;
 };
 
 export function createPlugin(options: PluginOptions = {}): PluginDefinition {
@@ -56,7 +58,7 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 
 	const paint = (ctx: Context, force = false) => {
 		const now = Date.now();
-		if (!force && now - lastPaint < 400) return;
+		if (!force && now - lastPaint < (options.repaintMs ?? 400)) return;
 		lastPaint = now;
 		ctx.invalidate();
 	};
