@@ -137,10 +137,29 @@ The screen's table fills the page, so nothing tall may sit beside it: a tall sib
 table to no rows, and the page doesn't scroll. The screen holds only the progress bar, one line
 of totals and the table; the activity opens from the toolbar's Activity… in a dialog that scrolls
 (the latest 50 entries; an entry with more than 12 results shows a count of what was done and the
-failures). Restore and Delete now take one row (`rowId`) or the checked rows (`rowIds`, the
-table's bulk actions) and run as a `hold` job: a progress bar names the item and the space freed
-so far, both actions are disabled until it ends, and each finished item leaves `hold.json` at
-once, so stopping halfway loses nothing. Failures are recorded in the activity. Restore and Delete now work on one row (`rowId`) or on the checked rows
+failures). An "After deletion" column says what brings each item back once it's deleted
+(`HoldEntry.after`, from the hold step's `op.after`, which is the item's own `restore`; older
+entries say "Not recorded").
+
+Deleting for good always goes through a confirmation: Delete now… (`empty-held`, one row or the
+checked rows) opens the `delete-held` dialog with the count, size, free space now, the items
+grouped by what brings them back (way back not recorded or can't be brought back first, in
+warning tone) and the biggest by name; its button (`delete-held`, destructive, with an agent
+preview of the same list) starts the job. Restore and delete run as a `hold` job: "Checking free
+space…", then a progress bar naming the item and the space deleted so far; Restore and Delete
+now… are disabled, and Stop (`stop-hold`) ends it after the current item. An entry gets
+`deleting` (a timestamp) and is saved before its folder is touched, and leaves `hold.json` once
+the folder is gone, so the list shrinks as it goes and an entry whose delete failed or was cut off
+stays listed as partly deleted: its row offers only Show in Finder and Delete now…, and
+`restoreEntry` refuses it. Expired entries are purged the same way.
+
+`heldDir` decides what may be touched: every file of the entry must sit directly in
+`<root>/<entry id>/`, where `<root>` is `~/.ondisk-hold` or `<mount>/.ondisk-hold` for a scanned
+drive, and neither the root nor the entry's folder may be a link; otherwise the restore or delete
+fails without touching anything and the failure goes to the activity. `rm` removes links inside
+the folder, not what they point to. The result (toast and activity) says how much was deleted and
+each drive's free space before and after (df), notes that Time Machine local snapshots release the
+rest within a day, and says when the person stopped it and how many stay held. Restore and Delete now work on one row (`rowId`) or on the checked rows
 (`rowIds`, the table's bulk actions); a bulk restore restores what it can and records the rest as
 failures.
 

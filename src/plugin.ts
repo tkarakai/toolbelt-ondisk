@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { dataDir, InvalidInput, PERSON, type Context, type EventInfo, type Node, type PluginDefinition } from "@toolbelt/sdk";
 import { applySteps } from "./apply";
 import { expand, realEnv, type Env } from "./env";
-import { emptyEntry, restoreEntry, type HoldEntry } from "./hold";
+import { emptyEntry, holdRoots, restoreEntry, type HoldEntry } from "./hold";
 import { fullVolume, lines, safeOn, WORTH_A_LINE } from "./lines";
 import type { Item, Step, Suggestion, TrendPoint } from "./model";
 import { loadProfiles, type LoadedProfile } from "./profiles/registry";
@@ -41,6 +41,8 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 	const importing = new Map<string, { path: string; error?: string }>();
 	/** Instances showing the activity dialog. */
 	const showingActivity = new Set<string>();
+	/** Instances showing the delete confirmation, with the held entries it's for. */
+	const pendingDelete = new Map<string, string[]>();
 
 	const state = (): ui.UIState => ({ data: store, suggestions, job, sandbox, now: Date.now(), home: env.home, profiles, history });
 	const profileList = (): Profile[] => profiles.map((p) => p.profile);
@@ -111,9 +113,22 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		const now = Date.now();
 		const expired = store.hold.filter((e) => e.expires < now);
 		if (!expired.length) return;
-		for (const e of expired) await emptyEntry(e).catch((error) => console.error("purge:", error));
-		store.hold = store.hold.filter((e) => !expired.includes(e));
-		store.addActivity({ id: `purge-${now}`, at: now, by: "OnDisk", title: `Deleted ${expired.length} expired item${expired.length === 1 ? "" : "s"} from the holding area`, bytes: expired.reduce((t, e) => t + e.bytes, 0), results: expired.map((e) => ({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes })) });
+		const results: Activity["results"] = [];
+		for (const e of expired) {
+			e.deleting ??= Date.now();
+			store.save("hold");
+			try {
+				await emptyEntry(e, roots());
+				store.hold = store.hold.filter((x) => x !== e);
+				results.push({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes });
+			} catch (error) {
+				console.error("purge:", error);
+				results.push({ title: e.title, ok: false, message: (error as Error).message, bytes: 0 });
+			}
+			store.save("hold");
+		}
+		const done = results.filter((r) => r.ok);
+		store.addActivity({ id: `purge-${now}`, at: now, by: "OnDisk", title: `Deleted ${done.length} of ${expired.length} expired item${expired.length === 1 ? "" : "s"} from the holding area`, bytes: done.reduce((t, r) => t + r.bytes, 0), results });
 		store.save("hold", "activity");
 	};
 
@@ -163,9 +178,21 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		await startScan(ctx, false);
 	};
 
+	/** The holding areas OnDisk may touch: the internal one and each scanned drive's. */
+	const roots = () => holdRoots(env, (store.scan?.volumes ?? []).map((v) => v.mount));
+
+	/** Free bytes on the volume holding `path`, from df; undefined when df can't say. */
+	const freeOn = async (mount: string): Promise<number | undefined> => {
+		const r = await env.exec(["/bin/df", "-k", mount], { timeout: 10_000 }).catch(() => undefined);
+		const kb = Number(r?.stdout.split("\n")[1]?.split(/\s+/)[3]);
+		return Number.isFinite(kb) ? kb * 1024 : undefined;
+	};
+
 	/**
 	 * Restores or deletes held entries one by one as a job, so the screen shows progress and
-	 * stays usable. Each finished entry leaves hold.json at once: stopping halfway loses nothing.
+	 * stays usable. Stop ends it after the current entry. Each finished entry leaves hold.json at
+	 * once; an entry is marked `deleting` before its delete starts, so one that fails or is cut
+	 * off halfway stays listed as partly deleted and can't be restored.
 	 */
 	const runHold = async (ctx: Context, action: "restore" | "delete", entries: HoldEntry[], by: string) => {
 		cancelled = false;
@@ -173,44 +200,60 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		const verb = action === "delete" ? "Deleting" : "Restoring";
 		job = { kind: "hold", text: `${verb} ${entries.length} item${entries.length === 1 ? "" : "s"}`, fraction: 0, at };
 		paint(ctx, true);
+		const volumes = store.scan?.volumes ?? [];
+		const mounts = [...new Set(entries.map((e) => volumeOf(volumes, e.files[0]?.to ?? "/")?.mount ?? "/"))];
+		if (action === "delete") {
+			job = { ...job, text: `Checking free space before deleting ${entries.length} item${entries.length === 1 ? "" : "s"}` };
+			paint(ctx, true);
+		}
+		const before = action === "delete" ? await Promise.all(mounts.map(freeOn)) : [];
 		const results: Activity["results"] = [];
 		let done = 0;
 		let bytes = 0;
 		try {
 			for (const [i, entry] of entries.entries()) {
 				if (cancelled) break;
-				job = { kind: "hold", text: `${verb} ${i + 1} of ${entries.length}${bytes ? ` · ${gb(bytes)} freed` : ""} · ${entry.title}`, fraction: i / entries.length, at };
+				job = { ...job!, text: `${job?.stopping ? "Stopping after this one · " : ""}${verb} ${i + 1} of ${entries.length}${bytes ? ` · ${gb(bytes)} deleted` : ""} · ${entry.title}`, fraction: i / entries.length };
 				paint(ctx);
 				try {
-					if (action === "delete") await emptyEntry(entry);
-					else await restoreEntry(entry);
+					if (action === "delete") {
+						entry.deleting ??= Date.now();
+						store.save("hold");
+						await emptyEntry(entry, roots());
+						bytes += entry.bytes;
+					} else await restoreEntry(entry, roots());
 					done++;
-					if (action === "delete") bytes += entry.bytes;
 					results.push({ title: entry.title, ok: true, message: action === "delete" ? "Deleted" : "Restored", bytes: action === "delete" ? entry.bytes : 0 });
 					store.hold = store.hold.filter((e) => e !== entry);
-					store.save("hold");
 				} catch (error) {
 					results.push({ title: entry.title, ok: false, message: (error as Error).message, bytes: 0 });
 				}
+				store.save("hold");
+				paint(ctx);
 			}
 		} finally {
 			const failed = results.filter((r) => !r.ok).length;
+			const stopped = entries.length - results.length;
 			const one = entries.length === 1 ? entries[0]!.title : undefined;
+			let space = "";
+			if (action === "delete" && done) {
+				const after = await Promise.all(mounts.map(freeOn));
+				const parts = mounts.map((m, i) => (before[i] !== undefined && after[i] !== undefined ? `${volumes.find((v) => v.mount === m)?.name ?? m}: ${gb(before[i]!)} → ${gb(after[i]!)} free` : "")).filter(Boolean);
+				const snapshots = volumes.filter((v) => mounts.includes(v.mount)).reduce((t, v) => t + (v.snapshots ?? 0), 0);
+				space = `${parts.length ? ` · ${parts.join(", ")}` : ""}${snapshots ? ". The rest comes back as Time Machine local snapshots expire (within a day)" : ""}`;
+			}
 			const title =
 				action === "delete"
-					? one && done ? `Deleted ${one} for good` : `Deleted ${done} of ${entries.length} held items for good`
+					? one && done ? `Deleted ${one} for good · ${gb(bytes)}` : `Deleted ${done} of ${entries.length} held items for good · ${gb(bytes)}`
 					: one && done ? `Restored ${one}` : `Restored ${done} of ${entries.length} held items`;
-			store.addActivity({ id: `${action === "delete" ? "empty" : "restore"}-${Date.now()}`, at: Date.now(), by, title, bytes, results });
+			const stopNote = stopped ? ` · you stopped it: ${stopped} still held` : "";
+			store.addActivity({ id: `${action === "delete" ? "empty" : "restore"}-${Date.now()}`, at: Date.now(), by, title: `${title}${stopNote}${space}`, bytes: 0, results });
 			store.save("hold", "activity");
-			const stopped = entries.length - results.length;
-			ctx.toast(
-				`${action === "delete" ? `Freed ${gb(bytes)}` : title}${failed ? ` · ${failed} couldn't be (see Holding area → Activity…)` : ""}${stopped ? ` · ${stopped} not done (stopped)` : ""}`,
-				done ? "success" : "error",
-			);
+			ctx.toast(`${title}${stopNote}${space}${failed ? ` · ${failed} failed (see Activity…)` : ""}`, done ? "success" : "error");
 			job = undefined;
 			paint(ctx, true);
 		}
-		if (action === "restore" && done) await startScan(ctx, false);
+		if (done) await startScan(ctx, false);
 	};
 
 	const page = (s: ui.UIState, instance: string, children: Node[], extra: Partial<Extract<Node, { type: "page" }>> = {}): Node => {
@@ -278,7 +321,8 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 			"screen:developer": (_ctx, view) => page(state(), view.instance, ui.developer(state())),
 			"screen:holding": (_ctx, view) => {
 				const s = state();
-				const dialog = showingActivity.has(view.instance) && !drafts.has(view.instance) ? { dialog: ui.activityDialog(s) } : {};
+				const confirm = pendingDelete.get(view.instance);
+				const dialog = drafts.has(view.instance) ? {} : confirm ? { dialog: ui.deleteDialog(s, confirm) } : showingActivity.has(view.instance) ? { dialog: ui.activityDialog(s) } : {};
 				return { ...page(s, view.instance, ui.holding(s)), actions: ui.holdingToolbar(s), ...dialog };
 			},
 			"screen:apps": (_ctx, view) => {
@@ -371,6 +415,7 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					drafts.delete(instance);
 					importing.delete(instance);
 					showingActivity.delete(instance);
+					pendingDelete.delete(instance);
 					break;
 				case "activity":
 					showingActivity.add(instance);
@@ -422,12 +467,35 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 					await env.exec(["/usr/bin/open", "-R", path], { timeout: 10_000 });
 					return;
 				}
-				case "restore":
+				case "restore": {
+					const entries = heldEntries(payload);
+					if (!entries.length) return false;
+					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
+					const partly = entries.filter((e) => e.deleting);
+					if (partly.length === entries.length) throw new InvalidInput("Partly deleted items can't be restored; delete the rest instead.");
+					void runHold(ctx, "restore", entries.filter((e) => !e.deleting), by);
+					break;
+				}
 				case "empty-held": {
 					const entries = heldEntries(payload);
 					if (!entries.length) return false;
 					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
-					void runHold(ctx, name === "restore" ? "restore" : "delete", entries, by);
+					pendingDelete.set(instance, entries.map((e) => e.id));
+					break;
+				}
+				case "delete-held": {
+					const ids = pendingDelete.get(instance);
+					const entries = store.hold.filter((e) => ids?.includes(e.id));
+					if (!entries.length) return false;
+					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
+					pendingDelete.delete(instance);
+					void runHold(ctx, "delete", entries, by);
+					break;
+				}
+				case "stop-hold": {
+					if (job?.kind !== "hold") return false;
+					cancelled = true;
+					job = { ...job, stopping: true, text: `Stopping after this one · ${job.text}` };
 					break;
 				}
 				case "import-profile":
@@ -494,6 +562,14 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		},
 
 		onPreview(_surface, name, _payload, _ctx, event) {
+			if (name === "delete-held") {
+				const ids = pendingDelete.get(event.instance);
+				const picked = store.hold.filter((e) => ids?.includes(e.id)).sort((a, b) => b.bytes - a.bytes);
+				if (!picked.length) return { unavailable: "No delete confirmation is open; open one with empty-held first." };
+				const bytes = picked.reduce((t, e) => t + e.bytes, 0);
+				const lines = picked.slice(0, 25).map((e) => `- ${e.title} (${gb(e.bytes)}): ${ui.AFTER_TEXT[e.after ?? "unknown"].toLowerCase()}`);
+				return { text: `Deletes **${picked.length} held item${picked.length === 1 ? "" : "s"}** (${gb(bytes)}) for good; they can't be restored afterwards.\n\n${lines.join("\n")}${picked.length > 25 ? `\n- …and ${picked.length - 25} more` : ""}`.slice(0, 2000) };
+			}
 			if (name !== "apply") return null;
 			const d = drafts.get(event.instance);
 			if (!d) return { unavailable: "No review is open; open one first." };

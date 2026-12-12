@@ -2,7 +2,11 @@
 
 ## Unreleased
 - Holding area: the held items fill the screen, also with items checked. The activity moved to its own window (Activity… in the toolbar), where it scrolls.
-- Holding area: Restore and Delete now show their progress (which item, how much space is freed so far), and both buttons are disabled until they finish. The list shrinks as each item is done, so nothing is lost if OnDisk stops halfway.
+- Holding area: Restore and Delete now show their progress (which item, how much is deleted so far), both are disabled until they finish, and Stop ends the work after the current item. The list shrinks as each item is done, and what's left stays held.
+- Holding area: Delete now asks first in a summary: how many items, how much space, what brings each kind back (rebuildable, download again), with items whose way back isn't recorded flagged, and the biggest ones by name. A new "After deletion" column shows the same for each item.
+- Holding area: an item whose delete failed or was cut off is marked "partly deleted" and can only be deleted, never restored half-way.
+- Holding area: OnDisk deletes only an item's own folder directly inside a holding area (`~/.ondisk-hold` or a drive's `.ondisk-hold`), never a link, and never anything a record points to outside it; such an item fails and is listed in Activity.
+- Holding area: the result says how much was deleted and the drive's free space before and after, and that Time Machine local snapshots give back the rest within a day.
 
 ## 0.1.0-rc.3 — 2026-12-12
 - Holding area: the list of held items stays visible after a big apply. The activity below it used to list every step and squeezed the list out of view, hiding Restore and Delete now. Each activity entry now shows at most a few lines (what was skipped and why, plus a count of what was done), and only the latest entries.
