@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Built with ToolBelt SDK 0.19.0 (was 0.18.1). An agent's change to one of its fields is refused, instead of overwriting it, when the field changed since the agent read it (with ToolBelt 0.27.0).
 
 ## 0.1.0-rc.4 — 2026-12-12
 - Holding area: the held items fill the screen, also with items checked. The activity moved to its own window (Activity… in the toolbar), where it scrolls.
