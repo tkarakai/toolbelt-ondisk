@@ -41,8 +41,8 @@ export const ACTIONS = {
 	keep: { effect: "write", revert: true, describe: "Keeps an item (rowId): OnDisk never suggests removing it." },
 	unkeep: { effect: "write", revert: true, describe: "Stops keeping an item (rowId)." },
 	reveal: { effect: "external", describe: "Shows the item in Finder." },
-	restore: { effect: "write", describe: "Puts a held item (rowId) back where it was." },
-	"empty-held": { effect: "destructive", describe: "Deletes a held item (rowId) for good." },
+	restore: { effect: "write", describe: "Puts held items (rowId, or rowIds) back where they were." },
+	"empty-held": { effect: "destructive", describe: "Deletes held items (rowId, or rowIds) for good." },
 	"import-profile": { effect: "view", describe: "Opens the dialog to import an app profile from a JSON file." },
 	"import-save": { effect: "write", describe: "Imports the app profile at the dialog's path." },
 	"export-profile": { effect: "external", describe: "Saves an app profile (rowId) as JSON in Downloads." },
@@ -397,16 +397,33 @@ export function developer(s: UIState): Node[] {
 	];
 }
 
+const ACTIVITY_ENTRIES = 8;
+const ACTIVITY_LINES = 6;
+
+/** An activity entry's text, at most ACTIVITY_LINES lines: failures first, then successes. */
+export function activityText(a: Activity): string {
+	if (!a.results.length) return "Nothing ran.";
+	const line = (r: Activity["results"][number]) => `- ${r.ok ? "✓" : "✗"} ${r.title}${r.ok ? "" : ` — ${r.message}`}`;
+	if (a.results.length <= ACTIVITY_LINES) return a.results.map(line).join("\n");
+	const failed = a.results.filter((r) => !r.ok);
+	const done = a.results.length - failed.length;
+	const shown = failed.slice(0, ACTIVITY_LINES - 1).map(line);
+	const more = failed.length - shown.length;
+	return [`${done} done${failed.length ? ` · ${failed.length} skipped` : ""}`, ...shown, ...(more ? [`- and ${more} more skipped`] : [])].join("\n");
+}
+
 export function holding(s: UIState): Node[] {
 	const held = [...s.data.hold].sort((a, b) => b.at - a.at);
 	const total = held.reduce((t, e) => t + e.bytes, 0);
 	const internal = s.data.scan?.volumes.find((v) => v.internal);
-	const entries: TimelineEntry[] = s.data.activity.slice(0, 50).map((a: Activity) => ({
+	// The activity stays short: the holding table above it fills the page, and a long card below
+	// would squeeze it to nothing. Failures are listed; successes are counted past a few.
+	const entries: TimelineEntry[] = s.data.activity.slice(0, ACTIVITY_ENTRIES).map((a: Activity) => ({
 		id: a.id,
 		at: a.at,
 		author: a.by,
 		title: `${a.title}${a.bytes ? ` · ${gb(a.bytes)}` : ""}`,
-		text: a.results.map((r) => `- ${r.ok ? "✓" : "✗"} ${r.title}${r.ok ? "" : ` — ${r.message}`}`).join("\n") || "Nothing ran.",
+		text: activityText(a),
 	}));
 	return [
 		...jobNode(s),
@@ -431,6 +448,10 @@ export function holding(s: UIState): Node[] {
 				{ id: "restore", label: "Restore", icon: "undo-2", inline: true },
 				{ id: "reveal", label: "Show in Finder", icon: "folder-open", group: "open" },
 				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete this for good? It can't be restored afterwards.", group: "delete" },
+			],
+			bulkActions: [
+				{ id: "restore", label: "Restore", icon: "undo-2" },
+				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete the checked items for good? They can't be restored afterwards." },
 			],
 			empty: { title: "The holding area is empty", description: "Removed files wait here before they're deleted for good.", icon: "archive" },
 		},

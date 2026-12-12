@@ -9,6 +9,7 @@ import { dockerBytes } from "../src/readers";
 import { DEFAULT_SETTINGS, EMPTY_DECISIONS } from "../src/settings";
 import { runway } from "../src/store";
 import { exactDuplicates, suggest } from "../src/suggest";
+import { activityText } from "../src/ui";
 
 describe("model identity", () => {
 	test("the same model across apps", () => {
@@ -98,5 +99,20 @@ describe("suggestions", () => {
 		const step = suggest({ scan: scan([wt]), settings: DEFAULT_SETTINGS, decisions: EMPTY_DECISIONS, now: Date.now() }).find((x) => x.rule === "worktrees")!.steps[0]!;
 		expect(step.preselected).toBe(false);
 		expect(step.how).toContain("archive it in T3 Code");
+	});
+});
+
+describe("activity", () => {
+	const result = (i: number, ok = true) => ({ title: `item ${i}`, ok, message: ok ? "Moved" : "in use", bytes: 1 });
+	test("a big apply stays a few lines: failures listed, successes counted", () => {
+		const results = Array.from({ length: 250 }, (_, i) => result(i, i % 30 !== 0));
+		const text = activityText({ id: "a", at: 0, by: "You", title: "Applied", bytes: 0, results });
+		expect(text.split("\n").length).toBeLessThanOrEqual(7);
+		expect(text).toStartWith("241 done · 9 skipped");
+		expect(text).toContain("✗ item 0 — in use");
+		expect(text).toContain("and 4 more skipped");
+	});
+	test("a small one lists every result", () => {
+		expect(activityText({ id: "a", at: 0, by: "You", title: "Applied", bytes: 0, results: [result(1), result(2, false)] })).toBe("- ✓ item 1\n- ✗ item 2 — in use");
 	});
 });
