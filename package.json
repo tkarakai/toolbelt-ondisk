@@ -1,6 +1,6 @@
 {
   "name": "toolbelt-ondisk",
-  "version": "0.1.0-rc.4",
+  "version": "0.1.0-rc.5",
   "private": true,
   "description": "Know what's on your disks and USB drives, and reclaim space safely: models, projects, Docker, caches. A Toolbelt plugin.",
   "type": "module",
