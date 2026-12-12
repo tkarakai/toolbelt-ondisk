@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.3 — 2026-12-12
 - Holding area: the list of held items stays visible after a big apply. The activity below it used to list every step and squeezed the list out of view, hiding Restore and Delete now. Each activity entry now shows at most a few lines (what was skipped and why, plus a count of what was done), and only the latest entries.
 - Holding area: check several held items, or all of them, to restore or delete them together.
 
