@@ -151,7 +151,7 @@ async function run(ctx: ApplyContext, step: Step): Promise<Omit<StepResult, "ste
 			for (const p of op.paths) groups.set(ctx.mountOf(p), [...(groups.get(ctx.mountOf(p)) ?? []), p]);
 			if (groups.size !== 1) throw new Error("Its files are on more than one drive.");
 			const [[mount, paths]] = [...groups] as [[string, string[]]];
-			const hold = await holdPaths(env, mount, paths, entryBase);
+			const hold = await holdPaths(env, mount, paths, { ...entryBase, ...(op.after && { after: op.after }) });
 			return { ok: true, message: "Moved to the holding area", bytes: hold.bytes, hold };
 		}
 		case "command": {

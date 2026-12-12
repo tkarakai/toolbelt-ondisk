@@ -114,7 +114,8 @@ export type Check = { kind: CheckKind; label: string; arg?: string };
 
 /** What a step does. */
 export type Op =
-	| { type: "hold"; paths: string[] }
+	/** `after`: what brings the files back once the holding area deletes them. */
+	| { type: "hold"; paths: string[]; after?: Restore }
 	| { type: "command"; profile: string; argv: string[] }
 	| { type: "clone"; keep: string; dup: string; pairs: { keep: string; dup: string }[] }
 	| { type: "worktree-remove"; repo: string; path: string; branch: string }

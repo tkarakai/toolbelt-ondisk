@@ -9,7 +9,7 @@ import { dockerBytes } from "../src/readers";
 import { DEFAULT_SETTINGS, EMPTY_DECISIONS } from "../src/settings";
 import { runway } from "../src/store";
 import { exactDuplicates, suggest } from "../src/suggest";
-import { activityText } from "../src/ui";
+import { activityText, holding, type UIState } from "../src/ui";
 
 describe("model identity", () => {
 	test("the same model across apps", () => {
@@ -105,14 +105,30 @@ describe("suggestions", () => {
 describe("activity", () => {
 	const result = (i: number, ok = true) => ({ title: `item ${i}`, ok, message: ok ? "Moved" : "in use", bytes: 1 });
 	test("a big apply stays a few lines: failures listed, successes counted", () => {
-		const results = Array.from({ length: 250 }, (_, i) => result(i, i % 30 !== 0));
+		const results = Array.from({ length: 250 }, (_, i) => result(i, i % 10 !== 0));
 		const text = activityText({ id: "a", at: 0, by: "You", title: "Applied", bytes: 0, results });
-		expect(text.split("\n").length).toBeLessThanOrEqual(7);
-		expect(text).toStartWith("241 done · 9 skipped");
+		expect(text.split("\n").length).toBeLessThanOrEqual(13);
+		expect(text).toStartWith("225 done · 25 skipped");
 		expect(text).toContain("✗ item 0 — in use");
-		expect(text).toContain("and 4 more skipped");
+		expect(text).toContain("and 14 more skipped");
 	});
 	test("a small one lists every result", () => {
 		expect(activityText({ id: "a", at: 0, by: "You", title: "Applied", bytes: 0, results: [result(1), result(2, false)] })).toBe("- ✓ item 1\n- ✗ item 2 — in use");
+	});
+});
+
+describe("holding screen", () => {
+	const held = (i: number) => ({ id: `h${i}`, title: `item ${i}`, at: 0, expires: 1, by: "You", bytes: 1e9, files: [{ from: `/Users/me/p${i}/node_modules`, to: `/Users/me/.ondisk-hold/h${i}/0-node_modules` }] });
+	const state = (job?: UIState["job"]): UIState =>
+		({ data: { hold: Array.from({ length: 240 }, (_, i) => held(i)), activity: Array.from({ length: 300 }, (_, i) => ({ id: `a${i}`, at: i, by: "You", title: "Applied", bytes: 0, results: [] })), settings: DEFAULT_SETTINGS }, suggestions: [], job, sandbox: false, now: 0, home: "/Users/me", profiles: [], history: false }) as unknown as UIState;
+	test("the table is the only tall thing on the page: activity lives in a dialog", () => {
+		const nodes = holding(state());
+		expect(nodes.map((n) => n.type)).toEqual(["text", "table"]);
+	});
+	test("while deleting, progress shows and Restore and Delete now are disabled", () => {
+		const nodes = holding(state({ kind: "hold", text: "Deleting 3 of 240", fraction: 0.01, at: 0 }));
+		expect(nodes[0]).toMatchObject({ type: "progress", label: "Deleting 3 of 240" });
+		const table = nodes.find((n) => n.type === "table") as Extract<(typeof nodes)[number], { type: "table" }>;
+		expect([...(table.actions ?? []), ...(table.bulkActions ?? [])].filter((a) => a.id !== "reveal").every((a) => a.disabled)).toBe(true);
 	});
 });

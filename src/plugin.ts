@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { dataDir, InvalidInput, PERSON, type Context, type EventInfo, type Node, type PluginDefinition } from "@toolbelt/sdk";
 import { applySteps } from "./apply";
 import { expand, realEnv, type Env } from "./env";
-import { emptyEntry, restoreEntry, type HoldEntry } from "./hold";
+import { emptyEntry, holdRoots, restoreEntry, type HoldEntry } from "./hold";
 import { fullVolume, lines, safeOn, WORTH_A_LINE } from "./lines";
 import type { Item, Step, Suggestion, TrendPoint } from "./model";
 import { loadProfiles, type LoadedProfile } from "./profiles/registry";
@@ -24,6 +24,8 @@ export type PluginOptions = {
 	/** Overrides for tests: the system and the data folder. */
 	env?: Env;
 	dir?: string;
+	/** Least time between progress repaints (ms, default 400). Tests use 0 to see every step. */
+	repaintMs?: number;
 };
 
 export function createPlugin(options: PluginOptions = {}): PluginDefinition {
@@ -39,6 +41,10 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 	let sandbox = false;
 	const drafts = new Map<string, ui.ReviewDraft>();
 	const importing = new Map<string, { path: string; error?: string }>();
+	/** Instances showing the activity dialog. */
+	const showingActivity = new Set<string>();
+	/** Instances showing the delete confirmation, with the held entries it's for. */
+	const pendingDelete = new Map<string, string[]>();
 
 	const state = (): ui.UIState => ({ data: store, suggestions, job, sandbox, now: Date.now(), home: env.home, profiles, history });
 	const profileList = (): Profile[] => profiles.map((p) => p.profile);
@@ -52,7 +58,7 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 
 	const paint = (ctx: Context, force = false) => {
 		const now = Date.now();
-		if (!force && now - lastPaint < 400) return;
+		if (!force && now - lastPaint < (options.repaintMs ?? 400)) return;
 		lastPaint = now;
 		ctx.invalidate();
 	};
@@ -109,9 +115,22 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		const now = Date.now();
 		const expired = store.hold.filter((e) => e.expires < now);
 		if (!expired.length) return;
-		for (const e of expired) await emptyEntry(e).catch((error) => console.error("purge:", error));
-		store.hold = store.hold.filter((e) => !expired.includes(e));
-		store.addActivity({ id: `purge-${now}`, at: now, by: "OnDisk", title: `Deleted ${expired.length} expired item${expired.length === 1 ? "" : "s"} from the holding area`, bytes: expired.reduce((t, e) => t + e.bytes, 0), results: expired.map((e) => ({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes })) });
+		const results: Activity["results"] = [];
+		for (const e of expired) {
+			e.deleting ??= Date.now();
+			store.save("hold");
+			try {
+				await emptyEntry(e, roots());
+				store.hold = store.hold.filter((x) => x !== e);
+				results.push({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes });
+			} catch (error) {
+				console.error("purge:", error);
+				results.push({ title: e.title, ok: false, message: (error as Error).message, bytes: 0 });
+			}
+			store.save("hold");
+		}
+		const done = results.filter((r) => r.ok);
+		store.addActivity({ id: `purge-${now}`, at: now, by: "OnDisk", title: `Deleted ${done.length} of ${expired.length} expired item${expired.length === 1 ? "" : "s"} from the holding area`, bytes: done.reduce((t, r) => t + r.bytes, 0), results });
 		store.save("hold", "activity");
 	};
 
@@ -153,12 +172,90 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 			store.addActivity({ id: `apply-${Date.now()}`, at: Date.now(), by, title: `Applied ${ok.length} of ${results.length} step${results.length === 1 ? "" : "s"}`, bytes: freed, results: results.map(({ title, ok, message, bytes }) => ({ title, ok, message, bytes })) });
 			store.save("hold", "activity");
 			const skipped = results.length - ok.length;
-			ctx.toast(`${freed ? `Freed ${gb(freed)}` : "Done"}${skipped ? ` · ${skipped} skipped (see Holding area → Activity)` : ""}`, skipped && !ok.length ? "error" : "success");
+			ctx.toast(`${freed ? `Freed ${gb(freed)}` : "Done"}${skipped ? ` · ${skipped} skipped (see Holding area → Activity…)` : ""}`, skipped && !ok.length ? "error" : "success");
 		} finally {
 			job = undefined;
 			paint(ctx, true);
 		}
 		await startScan(ctx, false);
+	};
+
+	/** The holding areas OnDisk may touch: the internal one and each scanned drive's. */
+	const roots = () => holdRoots(env, (store.scan?.volumes ?? []).map((v) => v.mount));
+
+	/** Free bytes on the volume holding `path`, from df; undefined when df can't say. */
+	const freeOn = async (mount: string): Promise<number | undefined> => {
+		const r = await env.exec(["/bin/df", "-k", mount], { timeout: 10_000 }).catch(() => undefined);
+		const kb = Number(r?.stdout.split("\n")[1]?.split(/\s+/)[3]);
+		return Number.isFinite(kb) ? kb * 1024 : undefined;
+	};
+
+	/**
+	 * Restores or deletes held entries one by one as a job, so the screen shows progress and
+	 * stays usable. Stop ends it after the current entry. Each finished entry leaves hold.json at
+	 * once; an entry is marked `deleting` before its delete starts, so one that fails or is cut
+	 * off halfway stays listed as partly deleted and can't be restored.
+	 */
+	const runHold = async (ctx: Context, action: "restore" | "delete", entries: HoldEntry[], by: string) => {
+		cancelled = false;
+		const at = Date.now();
+		const verb = action === "delete" ? "Deleting" : "Restoring";
+		job = { kind: "hold", text: `${verb} ${entries.length} item${entries.length === 1 ? "" : "s"}`, fraction: 0, at };
+		paint(ctx, true);
+		const volumes = store.scan?.volumes ?? [];
+		const mounts = [...new Set(entries.map((e) => volumeOf(volumes, e.files[0]?.to ?? "/")?.mount ?? "/"))];
+		if (action === "delete") {
+			job = { ...job, text: `Checking free space before deleting ${entries.length} item${entries.length === 1 ? "" : "s"}` };
+			paint(ctx, true);
+		}
+		const before = action === "delete" ? await Promise.all(mounts.map(freeOn)) : [];
+		const results: Activity["results"] = [];
+		let done = 0;
+		let bytes = 0;
+		try {
+			for (const [i, entry] of entries.entries()) {
+				if (cancelled) break;
+				job = { ...job!, text: `${job?.stopping ? "Stopping after this one · " : ""}${verb} ${i + 1} of ${entries.length}${bytes ? ` · ${gb(bytes)} deleted` : ""} · ${entry.title}`, fraction: i / entries.length };
+				paint(ctx);
+				try {
+					if (action === "delete") {
+						entry.deleting ??= Date.now();
+						store.save("hold");
+						await emptyEntry(entry, roots());
+						bytes += entry.bytes;
+					} else await restoreEntry(entry, roots());
+					done++;
+					results.push({ title: entry.title, ok: true, message: action === "delete" ? "Deleted" : "Restored", bytes: action === "delete" ? entry.bytes : 0 });
+					store.hold = store.hold.filter((e) => e !== entry);
+				} catch (error) {
+					results.push({ title: entry.title, ok: false, message: (error as Error).message, bytes: 0 });
+				}
+				store.save("hold");
+				paint(ctx);
+			}
+		} finally {
+			const failed = results.filter((r) => !r.ok).length;
+			const stopped = entries.length - results.length;
+			const one = entries.length === 1 ? entries[0]!.title : undefined;
+			let space = "";
+			if (action === "delete" && done) {
+				const after = await Promise.all(mounts.map(freeOn));
+				const parts = mounts.map((m, i) => (before[i] !== undefined && after[i] !== undefined ? `${volumes.find((v) => v.mount === m)?.name ?? m}: ${gb(before[i]!)} → ${gb(after[i]!)} free` : "")).filter(Boolean);
+				const snapshots = volumes.filter((v) => mounts.includes(v.mount)).reduce((t, v) => t + (v.snapshots ?? 0), 0);
+				space = `${parts.length ? ` · ${parts.join(", ")}` : ""}${snapshots ? ". The rest comes back as Time Machine local snapshots expire (within a day)" : ""}`;
+			}
+			const title =
+				action === "delete"
+					? one && done ? `Deleted ${one} for good · ${gb(bytes)}` : `Deleted ${done} of ${entries.length} held items for good · ${gb(bytes)}`
+					: one && done ? `Restored ${one}` : `Restored ${done} of ${entries.length} held items`;
+			const stopNote = stopped ? ` · you stopped it: ${stopped} still held` : "";
+			store.addActivity({ id: `${action === "delete" ? "empty" : "restore"}-${Date.now()}`, at: Date.now(), by, title: `${title}${stopNote}${space}`, bytes: 0, results });
+			store.save("hold", "activity");
+			ctx.toast(`${title}${stopNote}${space}${failed ? ` · ${failed} failed (see Activity…)` : ""}`, done ? "success" : "error");
+			job = undefined;
+			paint(ctx, true);
+		}
+		if (done) await startScan(ctx, false);
 	};
 
 	const page = (s: ui.UIState, instance: string, children: Node[], extra: Partial<Extract<Node, { type: "page" }>> = {}): Node => {
@@ -197,6 +294,7 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 
 		prepare(reason) {
 			if (job?.kind === "apply") return { ready: false, reason: "OnDisk is applying changes; try again when it's done." };
+			if (job?.kind === "hold") return { ready: false, reason: "OnDisk is restoring or deleting held items; try again when it's done." };
 			void reason;
 			cancelled = true;
 			return { ready: true };
@@ -223,7 +321,12 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 			},
 			"screen:drives": (_ctx, view) => page(state(), view.instance, ui.drives(state())),
 			"screen:developer": (_ctx, view) => page(state(), view.instance, ui.developer(state())),
-			"screen:holding": (_ctx, view) => page(state(), view.instance, ui.holding(state())),
+			"screen:holding": (_ctx, view) => {
+				const s = state();
+				const confirm = pendingDelete.get(view.instance);
+				const dialog = drafts.has(view.instance) ? {} : confirm ? { dialog: ui.deleteDialog(s, confirm) } : showingActivity.has(view.instance) ? { dialog: ui.activityDialog(s) } : {};
+				return { ...page(s, view.instance, ui.holding(s)), actions: ui.holdingToolbar(s), ...dialog };
+			},
 			"screen:apps": (_ctx, view) => {
 				const s = state();
 				const r = ui.apps(s, importing.get(view.instance));
@@ -313,6 +416,11 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 				case "dialog-close":
 					drafts.delete(instance);
 					importing.delete(instance);
+					showingActivity.delete(instance);
+					pendingDelete.delete(instance);
+					break;
+				case "activity":
+					showingActivity.add(instance);
 					break;
 				case "apply": {
 					const d = drafts.get(instance);
@@ -364,37 +472,32 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 				case "restore": {
 					const entries = heldEntries(payload);
 					if (!entries.length) return false;
-					const results: Activity["results"] = [];
-					const restored: HoldEntry[] = [];
-					for (const entry of entries) {
-						try {
-							await restoreEntry(entry);
-							restored.push(entry);
-							results.push({ title: entry.title, ok: true, message: "Restored", bytes: 0 });
-						} catch (error) {
-							results.push({ title: entry.title, ok: false, message: (error as Error).message, bytes: 0 });
-						}
-					}
-					store.hold = store.hold.filter((e) => !restored.includes(e));
-					if (entries.length === 1 && !restored.length) throw new InvalidInput(results[0]!.message);
-					const title = entries.length === 1 ? `Restored ${entries[0]!.title}` : `Restored ${restored.length} of ${entries.length} items`;
-					store.addActivity({ id: `restore-${Date.now()}`, at: Date.now(), by, title, bytes: 0, results: entries.length === 1 ? entries[0]!.files.map((f) => ({ title: f.from, ok: true, message: "Restored", bytes: 0 })) : results });
-					store.save("hold", "activity");
-					const failed = entries.length - restored.length;
-					ctx.toast(`${title}${failed ? ` · ${failed} couldn't be (see Activity)` : ""}`, restored.length ? "success" : "error");
-					if (restored.length) void startScan(ctx, false);
+					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
+					const partly = entries.filter((e) => e.deleting);
+					if (partly.length === entries.length) throw new InvalidInput("Partly deleted items can't be restored; delete the rest instead.");
+					void runHold(ctx, "restore", entries.filter((e) => !e.deleting), by);
 					break;
 				}
 				case "empty-held": {
 					const entries = heldEntries(payload);
 					if (!entries.length) return false;
-					for (const entry of entries) await emptyEntry(entry);
-					store.hold = store.hold.filter((e) => !entries.includes(e));
-					const bytes = entries.reduce((t, e) => t + e.bytes, 0);
-					const title = entries.length === 1 ? `Deleted ${entries[0]!.title} for good` : `Deleted ${entries.length} held items for good`;
-					store.addActivity({ id: `empty-${Date.now()}`, at: Date.now(), by, title, bytes, results: entries.length === 1 ? [] : entries.map((e) => ({ title: e.title, ok: true, message: "Deleted", bytes: e.bytes })) });
-					store.save("hold", "activity");
-					if (entries.length > 1) ctx.toast(`Freed ${gb(bytes)}`, "success");
+					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
+					pendingDelete.set(instance, entries.map((e) => e.id));
+					break;
+				}
+				case "delete-held": {
+					const ids = pendingDelete.get(instance);
+					const entries = store.hold.filter((e) => ids?.includes(e.id));
+					if (!entries.length) return false;
+					if (job) throw new InvalidInput("OnDisk is busy; try again when the current work finishes.");
+					pendingDelete.delete(instance);
+					void runHold(ctx, "delete", entries, by);
+					break;
+				}
+				case "stop-hold": {
+					if (job?.kind !== "hold") return false;
+					cancelled = true;
+					job = { ...job, stopping: true, text: `Stopping after this one · ${job.text}` };
 					break;
 				}
 				case "import-profile":
@@ -461,6 +564,14 @@ export function createPlugin(options: PluginOptions = {}): PluginDefinition {
 		},
 
 		onPreview(_surface, name, _payload, _ctx, event) {
+			if (name === "delete-held") {
+				const ids = pendingDelete.get(event.instance);
+				const picked = store.hold.filter((e) => ids?.includes(e.id)).sort((a, b) => b.bytes - a.bytes);
+				if (!picked.length) return { unavailable: "No delete confirmation is open; open one with empty-held first." };
+				const bytes = picked.reduce((t, e) => t + e.bytes, 0);
+				const lines = picked.slice(0, 25).map((e) => `- ${e.title} (${gb(e.bytes)}): ${ui.AFTER_TEXT[e.after ?? "unknown"].toLowerCase()}`);
+				return { text: `Deletes **${picked.length} held item${picked.length === 1 ? "" : "s"}** (${gb(bytes)}) for good; they can't be restored afterwards.\n\n${lines.join("\n")}${picked.length > 25 ? `\n- …and ${picked.length - 25} more` : ""}`.slice(0, 2000) };
+			}
 			if (name !== "apply") return null;
 			const d = drafts.get(event.instance);
 			if (!d) return { unavailable: "No review is open; open one first." };

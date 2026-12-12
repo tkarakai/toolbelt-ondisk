@@ -10,7 +10,8 @@ import { runway } from "./store";
 import { gb, ownerName } from "./suggest";
 import { lastUsed, useCount } from "./usage";
 
-export type Job = { kind: "scan" | "apply"; text: string; fraction?: number; at: number };
+/** What OnDisk is busy with: a scan, an apply, or restoring/deleting held items. */
+export type Job = { kind: "scan" | "apply" | "hold"; text: string; fraction?: number; at: number; stopping?: boolean };
 
 export type UIState = {
 	data: Data;
@@ -42,7 +43,10 @@ export const ACTIONS = {
 	unkeep: { effect: "write", revert: true, describe: "Stops keeping an item (rowId)." },
 	reveal: { effect: "external", describe: "Shows the item in Finder." },
 	restore: { effect: "write", describe: "Puts held items (rowId, or rowIds) back where they were." },
-	"empty-held": { effect: "destructive", describe: "Deletes held items (rowId, or rowIds) for good." },
+	"empty-held": { effect: "view", describe: "Opens the confirmation for deleting held items (rowId, or rowIds) for good: how many, how much, and what brings each kind back. Nothing is deleted until delete-held." },
+	"delete-held": { effect: "destructive", preview: true, describe: "Deletes the held items of the open confirmation for good, one by one, with progress." },
+	"stop-hold": { effect: "write", describe: "Stops restoring or deleting held items after the current one." },
+	activity: { effect: "view", describe: "Opens the activity: what OnDisk did, and what it skipped and why." },
 	"import-profile": { effect: "view", describe: "Opens the dialog to import an app profile from a JSON file." },
 	"import-save": { effect: "write", describe: "Imports the app profile at the dialog's path." },
 	"export-profile": { effect: "external", describe: "Saves an app profile (rowId) as JSON in Downloads." },
@@ -61,7 +65,7 @@ const jobNode = (s: UIState): Node[] => (s.job ? [{ type: "progress", label: s.j
 
 const scannedText = (s: UIState) => {
 	const scan = s.data.scan;
-	if (s.job) return s.job.kind === "scan" ? "Scanning…" : "Applying changes…";
+	if (s.job) return s.job.kind === "scan" ? "Scanning…" : s.job.kind === "hold" ? "Working on the holding area…" : "Applying changes…";
 	if (!scan) return "Not scanned yet";
 	const min = Math.round((s.now - scan.at) / 60_000);
 	return `Scanned ${min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`}${s.sandbox ? " · Sandbox: fake drives and apps" : ""}`;
@@ -397,8 +401,8 @@ export function developer(s: UIState): Node[] {
 	];
 }
 
-const ACTIVITY_ENTRIES = 8;
-const ACTIVITY_LINES = 6;
+const ACTIVITY_ENTRIES = 50;
+const ACTIVITY_LINES = 12;
 
 /** An activity entry's text, at most ACTIVITY_LINES lines: failures first, then successes. */
 export function activityText(a: Activity): string {
@@ -412,12 +416,119 @@ export function activityText(a: Activity): string {
 	return [`${done} done${failed.length ? ` · ${failed.length} skipped` : ""}`, ...shown, ...(more ? [`- and ${more} more skipped`] : [])].join("\n");
 }
 
+/** The holding screen's toolbar: Activity… first, then the usual buttons. */
+export const holdingToolbar = (s: UIState): Action[] =>
+	toolbar(s, [...(s.job?.kind === "hold" ? [{ id: "stop-hold", label: s.job.stopping ? "Stopping…" : "Stop", icon: "square", disabled: !!s.job.stopping }] : []), { id: "activity", label: "Activity…", icon: "history" }]);
+
+/** What brings a held item back once it's deleted from the holding area. */
+export const AFTER_TEXT: Record<NonNullable<HoldEntry["after"]> | "unknown", string> = {
+	rebuild: "Rebuilt on demand",
+	redownload: "Download again",
+	instant: "Download again",
+	irreplaceable: "Can't be brought back",
+	unknown: "Not recorded",
+};
+const afterOf = (e: HoldEntry): keyof typeof AFTER_TEXT => e.after ?? "unknown";
+
+/**
+ * The holding area. The table fills the page, so nothing long may sit beside it: a tall sibling
+ * squeezes it to no rows, and the page doesn't scroll. The activity lives in its own dialog.
+ */
 export function holding(s: UIState): Node[] {
 	const held = [...s.data.hold].sort((a, b) => b.at - a.at);
 	const total = held.reduce((t, e) => t + e.bytes, 0);
 	const internal = s.data.scan?.volumes.find((v) => v.internal);
-	// The activity stays short: the holding table above it fills the page, and a long card below
-	// would squeeze it to nothing. Failures are listed; successes are counted past a few.
+	const busy = !!s.job;
+	return [
+		...jobNode(s),
+		{ type: "text", tone: "muted", text: `${held.length} held · ${gb(total)} · kept for ${s.data.settings.holdDays} days, then deleted.${internal?.snapshots ? ` Space you free on ${internal.name} may not show at once: ${internal.snapshots} Time Machine local snapshots still hold removed files until they expire (within a day).` : ""}` },
+		{
+			type: "table",
+			id: "holding",
+			columns: [
+				{ key: "item", title: "Item", grow: true },
+				{ key: "size", title: "Size", align: "right", width: 90 },
+				{ key: "after", title: "After deletion", width: 150, optional: true },
+				{ key: "removed", title: "Removed", width: 130 },
+				{ key: "expires", title: "Deleted", width: 130, optional: true },
+			],
+			rows: held.map(
+				(e: HoldEntry): Row => ({
+					id: e.id,
+					cells: {
+						item: { text: e.title, sub: e.files.map((f) => tilde(s, f.from)).join(", ").slice(0, 200), mono: false, ...(e.deleting && { tags: [{ text: "partly deleted", color: "warning" as const, tooltip: "A delete stopped partway: what's left can only be deleted." }] }) },
+						size: gb(e.bytes),
+						after: { text: AFTER_TEXT[afterOf(e)], ...(afterOf(e) === "unknown" || afterOf(e) === "irreplaceable" ? { tone: "warning" as const } : {}) },
+						removed: { text: "", at: e.at, sub: `by ${e.by}` },
+						expires: e.deleting ? { text: "Partly deleted", tone: "warning" as const } : { text: "", at: e.expires },
+					},
+					// A partly deleted entry can't be restored: only deleting the rest is offered.
+					...(e.deleting && { actions: ["reveal", "empty-held"] }),
+					details: e.files.map((f) => ({ label: "From", value: tilde(s, f.from), mono: true, copy: true })),
+				}),
+			),
+			actions: [
+				{ id: "restore", label: "Restore", icon: "undo-2", inline: true, disabled: busy },
+				{ id: "reveal", label: "Show in Finder", icon: "folder-open", group: "open" },
+				{ id: "empty-held", label: "Delete now…", icon: "trash-2", tone: "destructive", group: "delete", disabled: busy },
+			],
+			bulkActions: [
+				{ id: "restore", label: "Restore", icon: "undo-2", disabled: busy },
+				{ id: "empty-held", label: "Delete now…", icon: "trash-2", tone: "destructive", disabled: busy },
+			],
+			empty: { title: "The holding area is empty", description: "Removed files wait here before they're deleted for good.", icon: "archive" },
+		},
+	];
+}
+
+/**
+ * The confirmation before deleting held items for good: how many, how much, what brings each
+ * kind back, and the biggest ones by name. Items whose way back isn't recorded, or that can't be
+ * brought back, are called out first.
+ */
+export function deleteDialog(s: UIState, ids: string[]): NonNullable<Extract<Node, { type: "page" }>["dialog"]> {
+	const picked = s.data.hold.filter((e) => ids.includes(e.id)).sort((a, b) => b.bytes - a.bytes);
+	const bytes = picked.reduce((t, e) => t + e.bytes, 0);
+	const groups = new Map<keyof typeof AFTER_TEXT, HoldEntry[]>();
+	for (const e of picked) groups.set(afterOf(e), [...(groups.get(afterOf(e)) ?? []), e]);
+	const order: (keyof typeof AFTER_TEXT)[] = ["irreplaceable", "unknown", "redownload", "instant", "rebuild"];
+	const groupText: Record<keyof typeof AFTER_TEXT, string> = {
+		rebuild: "rebuildable (build output, packages, environments)",
+		redownload: "download again to get back (models, caches, downloads)",
+		instant: "download again to get back",
+		irreplaceable: "can't be brought back",
+		unknown: "way back not recorded: check these",
+	};
+	const warn = (k: string) => k === "irreplaceable" || k === "unknown";
+	const partly = picked.filter((e) => e.deleting).length;
+	const internal = s.data.scan?.volumes.find((v) => v.internal);
+	const n = `${picked.length} item${picked.length === 1 ? "" : "s"}`;
+	return {
+		id: "delete-held",
+		title: `Delete ${n} for good?`,
+		description: `${gb(bytes)} in the holding area. They can't be restored afterwards.`,
+		wide: true,
+		children: [
+			{ type: "stats", items: [{ label: "Items", value: String(picked.length) }, { label: "Size", value: gb(bytes) }, ...(internal ? [{ label: `Free on ${internal.name} now`, value: gb(internal.free) }] : [])] },
+			{
+				type: "details",
+				items: order
+					.filter((k) => groups.has(k))
+					.map((k) => ({ label: `${groups.get(k)!.length} · ${gb(groups.get(k)!.reduce((t, e) => t + e.bytes, 0))}`, value: groupText[k], ...(warn(k) ? { tone: "warning" as const } : {}) })),
+			},
+			{ type: "markdown", text: `**Biggest:**\n${picked.slice(0, 8).map((e) => `- ${e.title} · ${gb(e.bytes)}${warn(afterOf(e)) ? ` · _${AFTER_TEXT[afterOf(e)].toLowerCase()}_` : ""}`).join("\n")}${picked.length > 8 ? `\n- …and ${picked.length - 8} more` : ""}` },
+			{
+				type: "text",
+				tone: "muted",
+				text: `Deleted one by one; you can stop after the current item, and what's left stays held.${partly ? ` ${partly} ${partly === 1 ? "is" : "are"} partly deleted already.` : ""}${internal?.snapshots ? ` Space may come back over a day: ${internal.snapshots} Time Machine local snapshots still hold these files until they expire.` : ""}`,
+			},
+		],
+		actions: [{ id: "delete-held", label: `Delete ${n}`, icon: "trash-2", tone: "destructive", primary: true, disabled: !picked.length }],
+	};
+}
+
+/** The activity, newest first, in a dialog that scrolls. */
+export function activityDialog(s: UIState): Extract<Node, { type: "page" }>["dialog"] {
 	const entries: TimelineEntry[] = s.data.activity.slice(0, ACTIVITY_ENTRIES).map((a: Activity) => ({
 		id: a.id,
 		at: a.at,
@@ -425,39 +536,7 @@ export function holding(s: UIState): Node[] {
 		title: `${a.title}${a.bytes ? ` · ${gb(a.bytes)}` : ""}`,
 		text: activityText(a),
 	}));
-	return [
-		...jobNode(s),
-		...(internal?.snapshots ? [{ type: "text", tone: "muted", text: `Space you free on ${internal.name} may not show at once: ${internal.snapshots} Time Machine local snapshots still hold removed files until they expire (within a day).` } as Node] : []),
-		{
-			type: "table",
-			id: "holding",
-			columns: [
-				{ key: "item", title: "Item", grow: true },
-				{ key: "size", title: "Size", align: "right", width: 90 },
-				{ key: "removed", title: "Removed", width: 130 },
-				{ key: "expires", title: "Deleted", width: 130, optional: true },
-			],
-			rows: held.map(
-				(e: HoldEntry): Row => ({
-					id: e.id,
-					cells: { item: { text: e.title, sub: e.files.map((f) => tilde(s, f.from)).join(", ").slice(0, 200), mono: false }, size: gb(e.bytes), removed: { text: "", at: e.at, sub: `by ${e.by}` }, expires: { text: "", at: e.expires } },
-					details: e.files.map((f) => ({ label: "From", value: tilde(s, f.from), mono: true, copy: true })),
-				}),
-			),
-			actions: [
-				{ id: "restore", label: "Restore", icon: "undo-2", inline: true },
-				{ id: "reveal", label: "Show in Finder", icon: "folder-open", group: "open" },
-				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete this for good? It can't be restored afterwards.", group: "delete" },
-			],
-			bulkActions: [
-				{ id: "restore", label: "Restore", icon: "undo-2" },
-				{ id: "empty-held", label: "Delete now", icon: "trash-2", tone: "destructive", confirm: "Delete the checked items for good? They can't be restored afterwards." },
-			],
-			empty: { title: "The holding area is empty", description: "Removed files wait here before they're deleted for good.", icon: "archive" },
-		},
-		{ type: "text", tone: "muted", text: `${held.length} held · ${gb(total)} · kept for ${s.data.settings.holdDays} days, then deleted.` },
-		{ type: "card", title: "Activity", children: [{ type: "timeline", id: "activity", entries, empty: { title: "Nothing done yet", icon: "history" } }] },
-	];
+	return { id: "activity", title: "Activity", description: "What OnDisk did, and what it skipped and why.", wide: true, resizable: true, children: [{ type: "timeline", id: "activity", entries, empty: { title: "Nothing done yet", icon: "history" } }] };
 }
 
 export function apps(s: UIState, importing?: { path: string; error?: string }): { nodes: Node[]; dialog?: Extract<Node, { type: "page" }>["dialog"] } {
