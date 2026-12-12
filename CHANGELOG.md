@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.4 — 2026-12-12
 - Holding area: the held items fill the screen, also with items checked. The activity moved to its own window (Activity… in the toolbar), where it scrolls.
 - Holding area: Restore and Delete now show their progress (which item, how much is deleted so far), both are disabled until they finish, and Stop ends the work after the current item. The list shrinks as each item is done, and what's left stays held.
 - Holding area: Delete now asks first in a summary: how many items, how much space, what brings each kind back (rebuildable, download again), with items whose way back isn't recorded flagged, and the biggest ones by name. A new "After deletion" column shows the same for each item.
