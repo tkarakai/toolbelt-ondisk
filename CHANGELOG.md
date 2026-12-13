@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.6 — 2026-12-13
 - Built with ToolBelt SDK 0.21.0 (was 0.19.0). Snooze, Unsnooze, Keep and Stop keeping are declared `revertible: true`, the SDK's new spelling of `revert: true`. Revert works as before.
 
 ## 0.1.0-rc.5 — 2026-12-12
