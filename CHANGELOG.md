@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Built with ToolBelt SDK 0.21.0 (was 0.19.0). Snooze, Unsnooze, Keep and Stop keeping are declared `revertible: true`, the SDK's new spelling of `revert: true`. Revert works as before.
 
 ## 0.1.0-rc.5 — 2026-12-12
 - Built with ToolBelt SDK 0.19.0 (was 0.18.1). An agent's change to one of its fields is refused, instead of overwriting it, when the field changed since the agent read it (with ToolBelt 0.27.0).
