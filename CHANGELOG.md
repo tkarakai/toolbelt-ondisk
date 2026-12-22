@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.8 — 2026-12-22
 - OnDisk's Settings page moves out of its tabs into ToolBelt's Settings → Plugin settings, opened by the cog in OnDisk's header, with ToolBelt 0.46.0 or newer; its ⌘S tab shortcut goes with it. Older ToolBelt versions keep it as a tab.
 
 ## 0.1.0-rc.7 — 2026-12-22
