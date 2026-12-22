@@ -1,7 +1,7 @@
 # OnDisk architecture
 
 OnDisk is a portable Toolbelt plugin (protocol 3, SDK 0.17.0, Toolbelt 0.20.0+). One Bun process
-scans, suggests, applies reviewed steps, renders seven screens and sends its lines.
+scans, suggests, applies reviewed steps, renders six content screens (tabs) and one settings screen (`settings`, `role: "settings"`, shown in ToolBelt's Settings) and sends its lines.
 
 ## Modules
 

@@ -41,43 +41,49 @@
       "title": "Overview",
       "icon": "hard-drive",
       "default": true,
-      "shortcut": "d"
+      "shortcut": "d",
+      "role": "content"
     },
     {
       "id": "models",
       "title": "Models",
       "icon": "box",
-      "shortcut": "l"
+      "shortcut": "l",
+      "role": "content"
     },
     {
       "id": "drives",
       "title": "Drives",
       "icon": "usb",
-      "shortcut": "u"
+      "shortcut": "u",
+      "role": "content"
     },
     {
       "id": "developer",
       "title": "Developer",
       "icon": "code",
-      "shortcut": "p"
+      "shortcut": "p",
+      "role": "content"
     },
     {
       "id": "holding",
       "title": "Holding area",
       "icon": "archive",
-      "shortcut": "g"
+      "shortcut": "g",
+      "role": "content"
     },
     {
       "id": "apps",
       "title": "Apps",
       "icon": "blocks",
-      "shortcut": "i"
+      "shortcut": "i",
+      "role": "content"
     },
     {
       "id": "settings",
       "title": "Settings",
       "icon": "settings",
-      "shortcut": "s"
+      "role": "settings"
     }
   ]
 }

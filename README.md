@@ -19,7 +19,8 @@ removes things the way each app does. It suggests; you review and confirm every 
   projects, Docker, package caches.
 - **Holding area**: removed files, restorable until they expire, and the activity log.
 - **Apps**: the app profiles in use, import and export.
-- **Settings**: project folders, thresholds, how long removed items are kept, scan schedule.
+- **Settings**, in ToolBelt's Settings → Plugin settings (the cog in OnDisk's header): project
+  folders, thresholds, how long removed items are kept, scan schedule.
 
 In ToolBelt's menu bar popover (and "For you" on a paired device) OnDisk shows a drive that is
 nearly full, with what's safe to reclaim on it, and the biggest safe suggestions of 1 GB or more.
