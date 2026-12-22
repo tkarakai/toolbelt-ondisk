@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.7 — 2026-12-22
 - Rebuilt with updated development dependencies (Bun types 1.4.5) and CI checks. What OnDisk does is unchanged.
 
 ## 0.1.0-rc.6 — 2026-12-13
