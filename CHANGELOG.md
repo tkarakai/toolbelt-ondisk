@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Rebuilt with updated development dependencies (Bun types 1.4.5) and CI checks. What OnDisk does is unchanged.
 
 ## 0.1.0-rc.6 — 2026-12-13
 - Built with ToolBelt SDK 0.21.0 (was 0.19.0). Snooze, Unsnooze, Keep and Stop keeping are declared `revertible: true`, the SDK's new spelling of `revert: true`. Revert works as before.
