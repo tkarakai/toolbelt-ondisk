@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0-rc.9 — 2026-12-30
 - Rebuilt with updated development dependencies (Bun types 1.5, TypeScript 7.1). What OnDisk does is unchanged.
 
 ## 0.1.0-rc.8 — 2026-12-22
